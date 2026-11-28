@@ -9,7 +9,6 @@
 // Secrets: MS_CLIENT_SECRET (set by the owner in Supabase). The tenant and app ids below are not secret.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import * as XLSX from 'npm:xlsx@0.18.5'
-import { extractText, getDocumentProxy } from 'npm:unpdf@2.2.3'
 import { parseMatchReport, parseWorkbook } from './parsers.ts'
 
 const TENANT = Deno.env.get('MS_TENANT_ID') ?? 'c2ab5425-6dfd-4dd6-9d7d-cfa8e69b01da'
@@ -23,7 +22,11 @@ const cors = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
-const pdfText = async (bytes: Uint8Array) => (await extractText(await getDocumentProxy(bytes), { mergePages: true })).text
+// loaded only by a call that reads a PDF: the library costs CPU to start and a worker has two seconds
+const pdfText = async (bytes: Uint8Array) => {
+  const { extractText, getDocumentProxy } = await import('npm:unpdf@2.2.3')
+  return (await extractText(await getDocumentProxy(bytes), { mergePages: true })).text
+}
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
 async function appToken(secret: string) {
@@ -176,7 +179,7 @@ Deno.serve(async req => {
     // 5. content: workbooks that changed since they were last read (squads, presence, tests, stats, evaluations, finance, weekly reports)
     // a worker has two seconds of CPU per call and reading one workbook takes most of it: one workbook per call,
     // committed on its own; the Sync Center (and the schedule) call again while work is pending
-    // a match report (a small PDF) costs a tenth of a workbook: several of them fit in one call
+    // a match report (a small PDF) costs a fraction of a workbook: four of them fit in one call
     const budgetMs = 15_000
     const limit = 8
     const started = Date.now()
@@ -187,7 +190,7 @@ Deno.serve(async req => {
     let weight = 0
     for (const f of queue) {
       if (Date.now() - started > budgetMs) break
-      const cost = f.kind === 'matchreport' ? 1 : 8
+      const cost = f.kind === 'matchreport' ? 2 : 8
       if (weight && weight + cost > 8) break
       weight += cost
       try {
