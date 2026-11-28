@@ -5,7 +5,7 @@ import { useAuth } from '../../lib/auth'
 import { CODE_LABEL, TeamBar, pname, useRoster, useTeamSeason, useTeams, type Mark, type TeamDay } from '../../lib/teams'
 import { Alert, Button, Card, Empty, Field, Input, Modal, PageHeader, Select, Spinner, cx } from '../../components/ui'
 import { useLatest } from '../../lib/latest'
-import { EditedMark, useManualEdits, type EditValue } from '../../lib/edits'
+import { EditedMark, RemovedLine, useManualEdits, type EditValue } from '../../lib/edits'
 
 const CODES = ['A', 'JA', 'I', 'SI', 'S', 'M', 'SM', 'TM', 'PT', '*']
 const codeTone = (c: string) => ['A'].includes(c) ? 'bg-danger text-white' : ['I', 'SI'].includes(c) ? 'bg-warn text-white' : ['JA', 'S'].includes(c) ? 'bg-black/15 text-text' : ['M', 'SM'].includes(c) ? 'bg-ink text-neon' : 'bg-info-soft text-info'
@@ -154,6 +154,10 @@ export default function AttendancePage() {
             </div>
           )}
         </Card>
+        <RemovedLine canEdit={canEdit} onReverted={reverted}
+          items={edits.list('team_day').filter(e => !e.value && e.file_value && String(e.key.day).startsWith(month ?? ''))
+            .sort((x, y) => String(x.key.day).localeCompare(String(y.key.day)))
+            .map(edit => ({ edit, label: new Date(String(edit.key.day) + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + (edit.file_value?.label ? ` (${String(edit.file_value.label).toLowerCase()})` : '') }))} />
         <div data-tour="att-legend" className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted">
           <span><b className="text-good">90</b> minutes trained</span>
           {CODES.map(c => <span key={c} className="flex items-center gap-1"><span className={cx('rounded px-1 text-[10px] font-bold', codeTone(c))}>{c}</span>{CODE_LABEL[c]}</span>)}

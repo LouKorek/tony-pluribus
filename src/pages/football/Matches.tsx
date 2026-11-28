@@ -5,7 +5,7 @@ import { useAuth } from '../../lib/auth'
 import { TeamBar, pname, useFileLinks, useRoster, useTeamSeason, useTeams, type Match, type MatchPlayer, type TeamPlayer } from '../../lib/teams'
 import { Alert, Button, Card, DeleteButton, Empty, Field, Input, Modal, MultiSelect, PageHeader, Select, Spinner, Stat, Textarea, cx } from '../../components/ui'
 import { useLatest } from '../../lib/latest'
-import { EditDot, EditedMark, RevertButton, changedFields, editSentence, useManualEdits, type EditValue, type ManualEdit } from '../../lib/edits'
+import { EditDot, EditedMark, RemovedLine, RevertButton, changedFields, editSentence, useManualEdits, type EditValue, type ManualEdit } from '../../lib/edits'
 
 const result = (m: Match) => m.goals_for == null || m.goals_against == null ? null : m.goals_for > m.goals_against ? 'W' : m.goals_for < m.goals_against ? 'L' : 'D'
 const fmtDate = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -128,6 +128,10 @@ export default function MatchesPage() {
             </div>
           )}
         </Card>
+        <RemovedLine canEdit={canEdit} onReverted={refresh}
+          items={edits.list('match').filter(e => !e.value && e.file_value)
+            .sort((x, y) => String(x.file_value?.played_on ?? '').localeCompare(String(y.file_value?.played_on ?? '')))
+            .map(edit => ({ edit, label: `${dateText(edit.file_value!)} vs ${String(edit.file_value!.opponent ?? '?')}${edit.file_value!.goals_for != null ? ` (${scoreText(edit.file_value!)})` : ''}` }))} />
       </>)}
       {open && team && <MatchModal teamId={team.id} match={open === 'new' ? null : open} roster={roster ?? []} canEdit={canEdit} onClose={() => setOpen(null)} onDone={() => { setOpen(null); refresh() }} />}
     </div>

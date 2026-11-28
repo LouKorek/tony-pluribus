@@ -6,7 +6,7 @@ import { TeamBar, POS_LABEL, GRADE_LABEL, pname, useRoster, useTeamSeason, useTe
 import { Alert, Badge, Button, Card, Empty, Field, Modal, PageHeader, SearchInput, Select, Spinner, Stat, cx, useDebounced } from '../../components/ui'
 import { PlayerDrawer } from '../scouting/Players'
 import { useLatest } from '../../lib/latest'
-import { EditedMark, changedFields, revertEdit, useManualEdits, type EditValue, type ManualEdit } from '../../lib/edits'
+import { EditedMark, RemovedLine, changedFields, useManualEdits, type EditValue, type ManualEdit } from '../../lib/edits'
 
 interface Summary { player_id: string; sessions: number; attended: number; minutes: number; matches: number; goals: number; assists: number; yellow: number; red: number
   sprint_10m: number | null; sprint_20m: number | null; weight_kg: number | null; height_cm: number | null; grade: string | null }
@@ -133,8 +133,6 @@ export default function SquadsPage() {
 function RemovedHere({ edits, canEdit, onReverted }: { edits: ManualEdit[]; canEdit: boolean; onReverted: () => void }) {
   const ids = edits.map(e => String(e.key.player)).sort().join(',')
   const [names, setNames] = useState<Record<string, string>>({})
-  const [busy, setBusy] = useState<string | null>(null)
-  const [err, setErr] = useState<string | null>(null)
   const latest = useLatest()
   useEffect(() => {
     const live = latest()
@@ -142,24 +140,7 @@ function RemovedHere({ edits, canEdit, onReverted }: { edits: ManualEdit[]; canE
       if (live()) setNames(Object.fromEntries(((data as { id: string; first_name: string; last_name: string }[]) ?? []).map(p => [p.id, pname(p)])))
     })
   }, [ids, latest])
-  async function putBack(e: ManualEdit) {
-    setBusy(e.id); setErr(null)
-    const m = await revertEdit(e.id)
-    setBusy(null)
-    if (m) return setErr(m)
-    onReverted()
-  }
-  return (
-    <p className="mt-2 text-xs text-muted">
-      Removed here, still in the sheet:{' '}
-      {edits.map((e, i) => (
-        <span key={e.id}>{i > 0 && ', '}{names[String(e.key.player)] ?? '…'}
-          {canEdit && <> <button type="button" disabled={busy === e.id} onClick={() => putBack(e)} className="font-semibold text-royal hover:underline disabled:opacity-50">Put back</button></>}
-        </span>
-      ))}
-      {err && <span role="alert" className="ml-2 font-medium text-danger">{err}</span>}
-    </p>
-  )
+  return <RemovedLine items={edits.map(edit => ({ edit, label: names[String(edit.key.player)] ?? '…' }))} canEdit={canEdit} onReverted={onReverted} />
 }
 
 function TeamFolderLink({ folder }: { folder: string }) {

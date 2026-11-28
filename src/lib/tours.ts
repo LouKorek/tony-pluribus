@@ -107,7 +107,7 @@ export const STAFF_TOURS: TourMap = {
   ],
   matches: [
     { target: 'match-record', title: 'Record', body: 'Played, won, drawn, lost and goals, for the competitions you pick.' },
-    { target: 'match-list', title: 'Every match', body: 'Click a match to see or enter the line-up, minutes, goals, assists and cards. The PDF is the match report from the Talent folder.' },
+    { target: 'match-list', title: 'Every match', body: 'Click a match to see or enter the line-up, minutes, goals, assists and cards. The PDF or Word link is the match report from the Talent folder.' },
   ],
   evaluations: [
     { target: 'eval-matrix', title: 'Potential and performance', body: 'A: potential and performance · B: potential · C: performance · D: neither. Filter by team or birth year.' },

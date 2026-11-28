@@ -187,3 +187,31 @@ export function EditedMark({ edit, describe, onReverted, canEdit, place, note }:
     </>)}</EditDot>
   )
 }
+
+/**
+ * One quiet line under a table for rows removed here that the sheet still has, each with "Put back".
+ * Putting back restores the whole row as it was, with what hung under it (scorers, attendance).
+ */
+export function RemovedLine({ items, canEdit, onReverted }: { items: { edit: ManualEdit; label: string }[]; canEdit: boolean; onReverted: () => void }) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  if (!items.length) return null
+  async function putBack(e: ManualEdit) {
+    setBusy(e.id); setErr(null)
+    const m = await revertEdit(e.id)
+    setBusy(null)
+    if (m) return setErr(m)
+    onReverted()
+  }
+  return (
+    <p className="mt-2 text-xs text-muted">
+      Removed here, still in the sheet:{' '}
+      {items.map(({ edit, label }, i) => (
+        <span key={edit.id}>{i > 0 && ', '}{label}
+          {canEdit && <> <button type="button" disabled={busy === edit.id} onClick={() => putBack(edit)} className="font-semibold text-royal hover:underline disabled:opacity-50">Put back</button></>}
+        </span>
+      ))}
+      {err && <span role="alert" className="ml-2 font-medium text-danger">{err}</span>}
+    </p>
+  )
+}
