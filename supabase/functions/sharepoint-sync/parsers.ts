@@ -283,8 +283,9 @@ export function parseMatchStats(wb: XLSX.WorkBook, path: string): Parsed {
     let gap = 0, stop = false
     rows[hdr].forEach((c, col) => {
       if (stop) return
-      if (col > 0 && (c == null || c === '')) { if (/goal|assist|yc|yellow|rc|red/i.test(str(sub[col]))) gap++ } else gap = 0
-      if (gap >= 8 && matches.length) { stop = true; return }
+      // an empty header cell counts whether or not the row under it still carries Goals / Assists labels
+      if (col > 0 && (c == null || c === '')) gap++; else gap = 0
+      if (gap >= 12 && matches.length) { stop = true; return } // three empty match groups: what follows is a remnant of another sheet
       if (c != null && c !== '' && col > 0 && !/^total/i.test(str(c))) {
         const h = c instanceof Date ? { number: null, opponent: null, date: toDate(c), goals_for: null, goals_against: null, venue: null } : parseMatchHeader(str(c), season)
         // a header is a match if it names an opponent or a date (totals columns have neither)
