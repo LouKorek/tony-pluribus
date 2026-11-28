@@ -1,0 +1,85 @@
+# Applies new database migrations and deploys changed edge functions whenever main changes them.
+# Runs on GitHub, so nothing depends on a personal computer being on.
+# Needs two repository secrets (Settings › Secrets and variables › Actions):
+#   SUPABASE_ACCESS_TOKEN  – a personal access token from supabase.com/dashboard/account/tokens
+#   SUPABASE_DB_PASSWORD   – the database password of the project (Project Settings › Database)
+# Without them the workflow only reports that they are missing.
+name: Supabase deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/functions/**'
+      - 'supabase/config.toml'
+      - '.github/workflows/supabase.yml'
+  workflow_dispatch:
+    inputs:
+      functions:
+        description: 'Functions to deploy (space separated), or "all"'
+        required: false
+        default: ''
+
+concurrency:
+  group: supabase-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: lppabwdwltbcjynwdflz
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check the secrets
+        id: secrets
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ] || [ -z "$SUPABASE_DB_PASSWORD" ]; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::SUPABASE_ACCESS_TOKEN or SUPABASE_DB_PASSWORD is missing: nothing was deployed."
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: supabase/setup-cli@v1
+        if: steps.secrets.outputs.ok == 'true'
+        with:
+          version: latest
+
+      - name: Link the project
+        if: steps.secrets.outputs.ok == 'true'
+        run: supabase link --project-ref "$PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+
+      - name: Apply new migrations
+        if: steps.secrets.outputs.ok == 'true'
+        run: |
+          supabase migration list --password "$SUPABASE_DB_PASSWORD"
+          supabase db push --password "$SUPABASE_DB_PASSWORD"
+
+      - name: Deploy changed functions
+        if: steps.secrets.outputs.ok == 'true'
+        env:
+          WANTED: ${{ github.event.inputs.functions }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          ALL=$(ls supabase/functions)
+          if [ "$WANTED" = "all" ]; then
+            LIST="$ALL"
+          elif [ -n "$WANTED" ]; then
+            LIST="$WANTED"
+          elif [ -n "$BEFORE" ] && git cat-file -e "$BEFORE" 2>/dev/null; then
+            LIST=$(git diff --name-only "$BEFORE" HEAD -- supabase/functions supabase/config.toml | grep -q '^supabase/config.toml$' && echo "$ALL" || git diff --name-only "$BEFORE" HEAD -- supabase/functions | cut -d/ -f3 | sort -u)
+          else
+            LIST=""
+          fi
+          for fn in $LIST; do
+            [ -d "supabase/functions/$fn" ] || continue
+            echo "Deploying $fn"
+            supabase functions deploy "$fn" --project-ref "$PROJECT_REF" --use-api
+          done
