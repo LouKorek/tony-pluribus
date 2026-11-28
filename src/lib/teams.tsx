@@ -79,8 +79,10 @@ export function useRoster(teamId: string | undefined) {
 export function TeamBar({ seasonId, onSeason, seasons, teams, teamId, onTeam, extra }: {
   seasonId: string | undefined; onSeason: (id: string) => void; seasons: Season[]; teams: Team[] | null; teamId: string | undefined; onTeam: (id: string) => void; extra?: ReactNode
 }) {
+  const synced = teams?.find(t => t.id === teamId)?.folder
   return (
-    <div className="mb-5 flex flex-col gap-2 lg:flex-row lg:items-center">
+    <>
+    <div className={cx('flex flex-col gap-2 lg:flex-row lg:items-center', synced ? 'mb-2' : 'mb-5')}>
       <Select data-tour="team-season" className="lg:w-56" value={seasonId ?? ''} onChange={e => onSeason(e.target.value)} aria-label="Season">
         {[...seasons].reverse().map(s => <option key={s.id} value={s.id}>Season {s.label}{s.is_current_operational ? ' (now)' : ''}</option>)}
       </Select>
@@ -92,6 +94,8 @@ export function TeamBar({ seasonId, onSeason, seasons, teams, teamId, onTeam, ex
       </div>
       {extra && <div className="flex flex-wrap gap-2 lg:ml-auto">{extra}</div>}
     </div>
+    {synced && <p data-tour="team-synced" className="mb-4 text-xs text-muted" title={synced}>This team is read from its sheets in the Talent folder. When a sheet changes, it replaces what is shown here, including changes typed in this screen.</p>}
+    </>
   )
 }
 
