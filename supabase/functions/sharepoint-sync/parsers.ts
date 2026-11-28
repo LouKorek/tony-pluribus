@@ -238,9 +238,10 @@ export function parseMatchHeader(s: string, season: [number, number] | null) {
     if (date) return { number: null, opponent: null, date, goals_for: null, goals_against: null, venue: null }
   }
   const ord = /^(\d+)\s*(?:st|nd|rd|th)\b/i.exec(t) ?? /^(\d+)\s*(?:vs|v\.)/i.exec(t) ?? /^(\d+)\s*-\s*(?!\d)/.exec(t) // "6 - (A) MARINES U20 (2-1)"; "1-2 SINA" is a score
+    ?? /^(\d+)\s*\.\s+(?=\d+\s*[-:]\s*\d+)/.exec(t) // "5. 2-4(MUSANZE U20)"
   let number: number | null = ord ? Number(ord[1]) : null
   if (ord) t = t.slice(ord[0].length).trim()
-  const score = /\(\s*(\d+)\s*[-:]\s*(\d+)\s*\)/.exec(t) ?? /(?:^|\s)(\d+)\s*[-:]\s*(\d+)(?=\s|$)/.exec(t)
+  const score = /\(\s*(\d+)\s*[-:]\s*(\d+)\s*\)/.exec(t) ?? /(?:^|\s)(\d+)\s*[-:]\s*(\d+)(?=\s|\(|$)/.exec(t)
   if (score) t = t.replace(score[0], ' ')
   t = t.replace(/\(\s*\d+\s*[-:]\s*\d+\s*\)/g, ' ').replace(/\s*\/\s*$/, '') // a second score (penalties) and a stray slash
   const venue = /\((H|A)\)/i.exec(t)?.[1]
@@ -250,7 +251,7 @@ export function parseMatchHeader(s: string, season: [number, number] | null) {
   const vs = /(?:^|\s)(?:vs|v\.)\s*(.+)$/i.exec(t)
   if (vs) opponent = vs[1]
   else if (!date) opponent = t
-  if (opponent) opponent = opponent.replace(/\s+U\s*-?\d{2}\s*$/i, '').replace(/\s+/g, ' ').trim() || null
+  if (opponent) opponent = opponent.trim().replace(/^\((.*)\)$/, '$1').replace(/\s+U\s*-?\d{2}\s*$/i, '').replace(/\s+/g, ' ').trim() || null
   if (opponent && /^(total|goals|assists)/i.test(opponent)) opponent = null
   return { number, opponent, date, goals_for: score ? Number(score[1]) : null, goals_against: score ? Number(score[2]) : null, venue: venue ? (venue.toUpperCase() === 'H' ? 'home' : 'away') : null }
 }
