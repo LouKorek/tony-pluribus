@@ -427,12 +427,12 @@ export function parseWeekReport(wb: XLSX.WorkBook, path: string): Parsed {
 
 // ───────── Word documents ─────────
 /** the text of a .docx: table cells separated by " | ", one line per paragraph */
-export function docxText(bytes: Uint8Array): string {
-  const zip = XLSX.CFB.read(bytes, { type: 'array' })
-  const doc = XLSX.CFB.find(zip, '/word/document.xml') ?? XLSX.CFB.find(zip, 'word/document.xml')
-  if (!doc?.content) throw new Error('not a Word document')
-  const raw = doc.content as unknown as Uint8Array | number[]
-  const xml = new TextDecoder().decode(raw instanceof Uint8Array ? raw : new Uint8Array(raw))
+export async function docxText(bytes: Uint8Array): Promise<string> {
+  const { unzipSync, strFromU8 } = await import('npm:fflate@0.8.2') // loaded only when a Word file is read
+  const files = unzipSync(bytes, { filter: f => f.name === 'word/document.xml' })
+  const doc = files['word/document.xml']
+  if (!doc) throw new Error('not a Word document')
+  const xml = strFromU8(doc)
   return xml.replace(/<w:tab\b[^>]*\/>/g, ' ').replace(/<\/w:tc>/g, ' | ').replace(/<\/w:(p|tr)>/g, '\n').replace(/<[^>]+>/g, '')
     .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(Number(n)))
     .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n')

@@ -87,7 +87,7 @@ Deno.serve(async req => {
       if (!r.ok) return json({ error: `download ${r.status}` }, 502)
       const bytes = new Uint8Array(await r.arrayBuffer())
       if (/\.pdf$/i.test(f.path)) { const text = await pdfText(bytes); return json({ ok: true, path: f.path, text: text.slice(0, body.chars ?? 1500), parsed: parseMatchReport(text, f.path) }) }
-      if (/\.docx$/i.test(f.path)) { const text = docxText(bytes); return json({ ok: true, path: f.path, text: text.slice(0, body.chars ?? 1500), parsed: parseMatchReport(text.replace(/\|/g, ' '), f.path) }) }
+      if (/\.docx$/i.test(f.path)) { const text = await docxText(bytes); return json({ ok: true, path: f.path, text: text.slice(0, body.chars ?? 1500), parsed: parseMatchReport(text.replace(/\|/g, ' '), f.path) }) }
       if (body.parse) { // what the parser makes of it, without applying
         const { data: kind } = await db.rpc('talent_content_kind', { p_path: f.path, p_ext: f.path.split('.').pop()?.toLowerCase() })
         const parsed = parseWorkbook(String(body.parse === true ? kind : body.parse), bytes, f.path)
