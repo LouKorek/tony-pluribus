@@ -94,7 +94,7 @@ export function TeamBar({ seasonId, onSeason, seasons, teams, teamId, onTeam, ex
       </div>
       {extra && <div className="flex flex-wrap gap-2 lg:ml-auto">{extra}</div>}
     </div>
-    {synced && <p data-tour="team-synced" className="mb-4 text-xs text-muted" title={synced}>This team is read from its sheets in the Talent folder. When a sheet changes, it replaces what is shown here, including changes typed in this screen.</p>}
+    {synced && <p data-tour="team-synced" className="mb-4 text-xs text-muted" title={synced}>This team is read from its sheets in the Talent folder. A value changed here stays, and is marked with a dot while it differs from the sheet.</p>}
     </>
   )
 }

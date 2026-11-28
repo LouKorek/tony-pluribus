@@ -6,9 +6,21 @@ import { TeamBar, POS_LABEL, GRADE_LABEL, pname, useRoster, useTeamSeason, useTe
 import { Alert, Badge, Button, Card, Empty, Field, Modal, PageHeader, SearchInput, Select, Spinner, Stat, cx, useDebounced } from '../../components/ui'
 import { PlayerDrawer } from '../scouting/Players'
 import { useLatest } from '../../lib/latest'
+import { EditedMark, changedFields, revertEdit, useManualEdits, type EditValue, type ManualEdit } from '../../lib/edits'
 
 interface Summary { player_id: string; sessions: number; attended: number; minutes: number; matches: number; goals: number; assists: number; yellow: number; red: number
   sprint_10m: number | null; sprint_20m: number | null; weight_kg: number | null; height_cm: number | null; grade: string | null }
+
+// what the sheet says about a squad member, for the mark on a row changed here: "position GK, shirt 1"
+const memberText = (e: ManualEdit) => (v: EditValue) => {
+  const f = changedFields(e)
+  const on = f.some(x => ['position', 'shirt', 'status'].includes(x)) ? f : ['position', 'shirt']
+  return [
+    ...(on.includes('position') ? [v.position ? `position ${v.position}` : 'no position'] : []),
+    ...(on.includes('shirt') ? [v.shirt != null ? `shirt ${v.shirt}` : 'no shirt number'] : []),
+    ...(on.includes('status') ? [`status ${v.status ?? 'active'}`] : []),
+  ].join(', ')
+}
 
 export default function SquadsPage() {
   const { can, inTeam } = useAuth()
@@ -21,6 +33,9 @@ export default function SquadsPage() {
   const [editing, setEditing] = useState<TeamPlayer | null>(null)
   const [q, setQ] = useState('')
   const canEdit = can('squads', 2) && inTeam(team?.id)
+  const edits = useManualEdits(team?.id)
+  const refresh = () => { reload(); edits.reload() }
+  const removed = edits.list('team_player').filter(e => !e.value && e.file_value)
   const photos = useFileLinks(roster?.map(r => r.player.photo_file_id) ?? [])
   const latest = useLatest()
 
@@ -69,9 +84,11 @@ export default function SquadsPage() {
                 <tbody>{list.map(r => {
                   const s = sum[r.player_id]
                   const pct = s && s.sessions ? Math.round((s.attended / s.sessions) * 100) : null
+                  const me = edits.find('team_player', { player: r.player_id })
                   return (
                     <tr key={r.id} className={cx('border-b border-line last:border-0 hover:bg-paper/60', r.status === 'left' && 'text-muted')}>
-                      <td className="px-3 py-2">
+                      <td className="relative px-3 py-2">
+                        {me && <EditedMark edit={me} describe={memberText(me)} canEdit={canEdit} onReverted={refresh} place="gutter" />}
                         <div className="flex items-center gap-2">
                           <button onClick={() => setOpen(r.player_id)} className="whitespace-nowrap text-left font-semibold hover:text-royal">{pname(r.player)}</button>
                           {r.player.photo_file_id && photos[r.player.photo_file_id] && <a href={photos[r.player.photo_file_id].url} target="_blank" rel="noreferrer" title="Photo in SharePoint" className="text-faint hover:text-text"><Camera size={13} /></a>}
@@ -101,13 +118,47 @@ export default function SquadsPage() {
             </div>
           )}
         </Card>
+        {removed.length > 0 && <RemovedHere edits={removed} canEdit={canEdit} onReverted={refresh} />}
         {team.folder && <TeamFolderLink folder={team.folder} />}
       </>)}
 
-      {open && <PlayerDrawer playerId={open} onClose={() => setOpen(null)} onSaved={reload} onOpenOther={setOpen} />}
-      {adding && team && <AddPlayersModal teamId={team.id} existing={(roster ?? []).map(r => r.player_id)} onClose={() => { setAdding(false); reload() }} onDone={() => { setAdding(false); reload() }} />}
-      {editing && <EditMemberModal member={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); reload() }} />}
+      {open && <PlayerDrawer playerId={open} onClose={() => setOpen(null)} onSaved={refresh} onOpenOther={setOpen} />}
+      {adding && team && <AddPlayersModal teamId={team.id} existing={(roster ?? []).map(r => r.player_id)} onClose={() => { setAdding(false); refresh() }} onDone={() => { setAdding(false); refresh() }} />}
+      {editing && <EditMemberModal member={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); refresh() }} />}
     </div>
+  )
+}
+
+/** Players taken out of the squad here while the sheet still lists them. */
+function RemovedHere({ edits, canEdit, onReverted }: { edits: ManualEdit[]; canEdit: boolean; onReverted: () => void }) {
+  const ids = edits.map(e => String(e.key.player)).sort().join(',')
+  const [names, setNames] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const latest = useLatest()
+  useEffect(() => {
+    const live = latest()
+    supabase.from('players').select('id, first_name, last_name').in('id', ids.split(',')).then(({ data }) => {
+      if (live()) setNames(Object.fromEntries(((data as { id: string; first_name: string; last_name: string }[]) ?? []).map(p => [p.id, pname(p)])))
+    })
+  }, [ids, latest])
+  async function putBack(e: ManualEdit) {
+    setBusy(e.id); setErr(null)
+    const m = await revertEdit(e.id)
+    setBusy(null)
+    if (m) return setErr(m)
+    onReverted()
+  }
+  return (
+    <p className="mt-2 text-xs text-muted">
+      Removed here, still in the sheet:{' '}
+      {edits.map((e, i) => (
+        <span key={e.id}>{i > 0 && ', '}{names[String(e.key.player)] ?? '…'}
+          {canEdit && <> <button type="button" disabled={busy === e.id} onClick={() => putBack(e)} className="font-semibold text-royal hover:underline disabled:opacity-50">Put back</button></>}
+        </span>
+      ))}
+      {err && <span role="alert" className="ml-2 font-medium text-danger">{err}</span>}
+    </p>
   )
 }
 

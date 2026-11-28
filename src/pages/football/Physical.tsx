@@ -5,6 +5,7 @@ import { useAuth } from '../../lib/auth'
 import { METRIC_LABEL, TeamBar, pname, useRoster, useTeamSeason, useTeams, type Measurement, type Metric } from '../../lib/teams'
 import { Alert, Button, Card, Empty, Field, Input, Modal, PageHeader, Segmented, Spinner, cx } from '../../components/ui'
 import { useLatest } from '../../lib/latest'
+import { EditedMark, useManualEdits, type EditValue } from '../../lib/edits'
 
 const GROUPS: Record<string, { label: string; metrics: Metric[]; lowerIsBetter?: boolean }> = {
   speed: { label: 'Speed', metrics: ['sprint_10m', 'sprint_20m', 'sprint_30m'], lowerIsBetter: true },
@@ -12,6 +13,7 @@ const GROUPS: Record<string, { label: string; metrics: Metric[]; lowerIsBetter?:
   foot: { label: 'Foot and hand', metrics: ['shoe_size', 'hand_size', 'foot_cm'] },
   power: { label: 'Jump and endurance', metrics: ['cj_cm', 'yoyo_m'] },
 }
+const numText = (v: EditValue) => String(Number(v.value))
 const fmtDay = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit' })
 
 export default function PhysicalPage() {
@@ -25,6 +27,7 @@ export default function PhysicalPage() {
   const [adding, setAdding] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const canEdit = can('physical', 2) && inTeam(team?.id)
+  const edits = useManualEdits(team?.id)
   const g = GROUPS[group]
 
   const latest = useLatest()
@@ -39,7 +42,9 @@ export default function PhysicalPage() {
   useEffect(() => { setRows(null); load() }, [load])
 
   const own = useMemo(() => (rows ?? []).filter(r => r.team_id === team?.id || !r.team_id), [rows, team])
-  const dates = useMemo(() => [...new Set([...own.map(r => r.taken_on ?? ''), ...extraDates].filter(Boolean))].sort(), [own, extraDates])
+  // a value removed here keeps its column while the sheet still has it, so its mark has a cell to sit in
+  const removedDates = useMemo(() => edits.list('measurement').filter(e => !e.value && g.metrics.includes(e.key.metric as Metric) && (roster ?? []).some(r => r.player_id === e.key.player)).map(e => String(e.key.taken_on ?? '')), [edits, g, roster])
+  const dates = useMemo(() => [...new Set([...own.map(r => r.taken_on ?? ''), ...extraDates, ...removedDates].filter(Boolean))].sort(), [own, extraDates, removedDates])
   const val = (pid: string, metric: Metric, date: string) => rows?.find(r => r.player_id === pid && r.metric === metric && r.taken_on === date)
   const players = (roster ?? []).filter(r => r.status !== 'left')
 
@@ -53,8 +58,9 @@ export default function PhysicalPage() {
       ? v === null ? await supabase.from('measurements').delete().eq('id', cur.id) : await supabase.from('measurements').update({ value: v }).eq('id', cur.id)
       : v === null ? { error: null } : await supabase.from('measurements').insert({ player_id: pid, team_id: team!.id, taken_on: date, metric, value: v })
     if (res.error) return setErr(errMsg(res.error))
-    load()
+    load(); edits.reload()
   }
+  const reverted = () => { load(); edits.reload() }
 
   return (
     <div>
@@ -84,12 +90,14 @@ export default function PhysicalPage() {
                     <td className="sticky left-0 z-10 whitespace-nowrap bg-card px-3 py-1.5 font-semibold">{pname(r.player)} <span className="text-xs font-normal text-faint">{r.position ?? ''}</span></td>
                     {dates.flatMap(d => g.metrics.map(m => {
                       const v = val(r.player_id, m, d)
+                      const me = edits.find('measurement', { player: r.player_id, metric: m, taken_on: d })
                       return (
-                        <td key={d + m} className="border-l border-line/60 p-0.5 text-center">
+                        <td key={d + m} className="relative border-l border-line/60 p-0.5 text-center">
                           {canEdit
-                            ? <input defaultValue={v ? String(Number(v.value)) : ''} key={v?.id ?? 'n'} onBlur={e => save(r.player_id, m, d, e.target.value)}
+                            ? <input defaultValue={v ? String(Number(v.value)) : ''} key={v ? `${v.id}:${v.value}` : 'n'} onBlur={e => save(r.player_id, m, d, e.target.value)}
                                 className="h-8 w-16 rounded border border-transparent bg-transparent text-center hover:border-line-2 focus:border-ink focus:outline-none focus:ring-2 focus:ring-neon/70" inputMode="decimal" />
                             : <span>{v ? Number(v.value) : ''}</span>}
+                          {me && <EditedMark edit={me} describe={numText} canEdit={canEdit} onReverted={reverted} />}
                         </td>
                       )
                     }))}

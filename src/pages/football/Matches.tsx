@@ -5,8 +5,23 @@ import { useAuth } from '../../lib/auth'
 import { TeamBar, pname, useFileLinks, useRoster, useTeamSeason, useTeams, type Match, type MatchPlayer, type TeamPlayer } from '../../lib/teams'
 import { Alert, Button, Card, DeleteButton, Empty, Field, Input, Modal, MultiSelect, PageHeader, Select, Spinner, Stat, Textarea, cx } from '../../components/ui'
 import { useLatest } from '../../lib/latest'
+import { EditDot, EditedMark, RevertButton, changedFields, editSentence, useManualEdits, type EditValue, type ManualEdit } from '../../lib/edits'
 
 const result = (m: Match) => m.goals_for == null || m.goals_against == null ? null : m.goals_for > m.goals_against ? 'W' : m.goals_for < m.goals_against ? 'L' : 'D'
+const fmtDate = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+// what the sheet says, for the marks on values changed here
+const scoreText = (v: EditValue) => v.goals_for == null && v.goals_against == null ? 'no score' : `${v.goals_for ?? '?'}–${v.goals_against ?? '?'}`
+const dateText = (v: EditValue) => v.played_on ? fmtDate(String(v.played_on)) : 'no date'
+const opponentText = (v: EditValue) => String(v.opponent || 'no opponent')
+const COUNTED: [string, string][] = [['goals', 'goal'], ['assists', 'assist'], ['yellow', 'yellow card'], ['red', 'red card']]
+const statText = (e: ManualEdit) => (v: EditValue) => {
+  const f = e.value ? changedFields(e) : ['minutes', 'goals']
+  return [
+    ...(f.includes('started') ? [v.started ? 'started' : 'did not start'] : []),
+    ...(f.includes('minutes') ? [v.minutes == null ? 'no minutes' : `${v.minutes} minutes`] : []),
+    ...COUNTED.filter(([k]) => f.includes(k)).map(([k, one]) => `${Number(v[k] ?? 0)} ${Number(v[k]) === 1 ? one : one + 's'}`),
+  ].join(', ') || 'the same numbers'
+}
 const COMPETITIONS = ['Friendly', 'League', 'TDS', '2nd Division', '3rd Division', 'U17 League', 'U20 League', 'Tournament', 'Cup']
 
 export default function MatchesPage() {
@@ -19,6 +34,7 @@ export default function MatchesPage() {
   const [comp, setComp] = useState<string[]>([])
   const [open, setOpen] = useState<Match | 'new' | null>(null)
   const canEdit = can('matches', 2) && inTeam(team?.id)
+  const edits = useManualEdits(team?.id)
   const files = useFileLinks(matches?.map(m => m.report_file_id) ?? [])
 
   const latest = useLatest()
@@ -38,6 +54,8 @@ export default function MatchesPage() {
     }
   }, [team, latest])
   useEffect(() => { setMatches(null); load() }, [load])
+  const refresh = () => { load(); edits.reload() }
+  const playerName = (pid: string) => { const r = roster?.find(x => x.player_id === pid); return r ? pname(r.player) : 'Player' }
 
   const comps = [...new Set((matches ?? []).map(m => m.competition))]
   const compOn = comp.filter(c => comps.includes(c))
@@ -71,15 +89,38 @@ export default function MatchesPage() {
                 </tr></thead>
                 <tbody>{shown.map(m => {
                   const r = result(m)
+                  // one edit holds every value of the match changed here: the button of each mark puts all of them back
+                  const me = edits.find('match', { match: m.id })
+                  const changed = me ? changedFields(me) : []
+                  const mark = (on: string[], describe: (v: EditValue) => string) => me && me.file_value && changed.some(f => on.includes(f))
+                    ? <EditedMark edit={me} describe={describe} canEdit={canEdit} onReverted={refresh} place="after" note={changed.some(f => !on.includes(f)) ? 'The button also puts back the other values changed in this match.' : undefined} /> : null
+                  const stats = edits.list('match_player').filter(e => String(e.key.match) === m.id)
+                  const statsTitle = stats.some(e => !e.value || !e.file_value || changedFields(e).includes('goals')) ? 'Scorers changed here.' : 'Match numbers changed here.'
                   return (
                     <tr key={m.id} onClick={() => setOpen(m)} className="cursor-pointer border-b border-line last:border-0 hover:bg-paper/60">
-                      <td className="whitespace-nowrap px-3 py-2">{m.played_on ? new Date(m.played_on + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : <span className="text-faint">{m.number ? `Match ${m.number}` : '—'}</span>}</td>
+                      <td className="whitespace-nowrap px-3 py-2"><span className="relative">{m.played_on ? fmtDate(m.played_on) : <span className="text-faint">{m.number ? `Match ${m.number}` : '—'}</span>}{mark(['played_on'], dateText)}</span></td>
                       <td className="px-3 py-2 text-muted">{m.competition}</td>
-                      <td className="px-3 py-2 font-semibold">{m.opponent}</td>
+                      <td className="px-3 py-2 font-semibold"><span className="relative">{m.opponent}{me && !me.file_value ? <EditedMark edit={me} describe={opponentText} canEdit={canEdit} onReverted={refresh} place="after" /> : mark(['opponent'], opponentText)}</span></td>
                       <td className="px-3 py-2 text-xs text-muted" title={[m.venue_name, m.kickoff?.slice(0, 5)].filter(Boolean).join(' · ') || undefined}>{m.venue === 'home' ? 'Home' : m.venue === 'away' ? 'Away' : ''}</td>
-                      <td className="px-3 py-2">{r ? <span className={cx('inline-flex min-w-[52px] justify-center rounded-md px-2 py-0.5 font-display text-base font-semibold', r === 'W' ? 'bg-good text-white' : r === 'L' ? 'bg-royal text-white' : 'bg-black/10')}>{m.goals_for}–{m.goals_against}</span> : '—'}{r && m.ht_for != null && m.ht_against != null && <span className="ml-2 whitespace-nowrap text-xs text-faint" title="Half time">HT {m.ht_for}–{m.ht_against}</span>}</td>
-                      <td className="max-w-[280px] truncate px-3 py-2 text-muted">{scorers[m.id] ?? ''}</td>
-                      <td className="px-3 py-2">{m.report_file_id && files[m.report_file_id] ? <a onClick={e => e.stopPropagation()} href={files[m.report_file_id].url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-royal hover:underline"><FileText size={13} /> PDF</a> : ''}</td>
+                      <td className="px-3 py-2"><span className="relative inline-flex">{r ? <span className={cx('inline-flex min-w-[52px] justify-center rounded-md px-2 py-0.5 font-display text-base font-semibold', r === 'W' ? 'bg-good text-white' : r === 'L' ? 'bg-royal text-white' : 'bg-black/10')}>{m.goals_for}–{m.goals_against}</span> : '—'}{mark(['goals_for', 'goals_against'], scoreText)}</span>{r && m.ht_for != null && m.ht_against != null && <span className="ml-2 whitespace-nowrap text-xs text-faint" title="Half time">HT {m.ht_for}–{m.ht_against}</span>}</td>
+                      <td className="px-3 py-2 text-muted">
+                        <div className="flex max-w-[280px] items-center gap-1">
+                          <span className="min-w-0 truncate">{scorers[m.id] ?? ''}</span>
+                          {stats.length > 0 && <EditDot title={statsTitle} canEdit={canEdit} place="inline">{() => (
+                            <div className="space-y-3">
+                              <p>{statsTitle}</p>
+                              {stats.map(e => (
+                                <div key={e.id}>
+                                  <div className="font-semibold">{playerName(String(e.key.player))}</div>
+                                  <p className="text-muted">{editSentence(e, statText(e))}</p>
+                                  <RevertButton edit={e} onReverted={refresh} />
+                                </div>
+                              ))}
+                            </div>
+                          )}</EditDot>}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2">{m.report_file_id && files[m.report_file_id] ? <a onClick={e => e.stopPropagation()} href={files[m.report_file_id].url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-royal hover:underline"><FileText size={13} /> {['docx', 'doc'].includes((files[m.report_file_id].ext ?? '').toLowerCase()) ? 'Word' : 'PDF'}</a> : ''}</td>
                     </tr>
                   )
                 })}</tbody>
@@ -88,7 +129,7 @@ export default function MatchesPage() {
           )}
         </Card>
       </>)}
-      {open && team && <MatchModal teamId={team.id} match={open === 'new' ? null : open} roster={roster ?? []} canEdit={canEdit} onClose={() => setOpen(null)} onDone={() => { setOpen(null); load() }} />}
+      {open && team && <MatchModal teamId={team.id} match={open === 'new' ? null : open} roster={roster ?? []} canEdit={canEdit} onClose={() => setOpen(null)} onDone={() => { setOpen(null); refresh() }} />}
     </div>
   )
 }

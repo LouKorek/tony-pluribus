@@ -5,12 +5,16 @@ import { useAuth } from '../../lib/auth'
 import { CODE_LABEL, TeamBar, pname, useRoster, useTeamSeason, useTeams, type Mark, type TeamDay } from '../../lib/teams'
 import { Alert, Button, Card, Empty, Field, Input, Modal, PageHeader, Select, Spinner, cx } from '../../components/ui'
 import { useLatest } from '../../lib/latest'
+import { EditedMark, useManualEdits, type EditValue } from '../../lib/edits'
 
 const CODES = ['A', 'JA', 'I', 'SI', 'S', 'M', 'SM', 'TM', 'PT', '*']
 const codeTone = (c: string) => ['A'].includes(c) ? 'bg-danger text-white' : ['I', 'SI'].includes(c) ? 'bg-warn text-white' : ['JA', 'S'].includes(c) ? 'bg-black/15 text-text' : ['M', 'SM'].includes(c) ? 'bg-ink text-neon' : 'bg-info-soft text-info'
 const monthLabel = (m: string) => new Date(m + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
 // month arithmetic on the calendar only: local time zones (Kigali, Lisbon, Israel) must not shift the month
 const shiftMonth = (m: string, d: number) => { const [y, mo] = m.split('-').map(Number); const t = y * 12 + (mo - 1) + d; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}` }
+// what the sheet says, for the mark on a value changed here
+const markText = (v: EditValue) => v.minutes != null ? String(v.minutes) : v.code ? String(v.code) : 'empty'
+const dayText = (v: EditValue) => [v.kind, v.minutes ? `${v.minutes} minutes` : null, v.label].filter(Boolean).join(', ') || 'another day'
 
 export default function AttendancePage() {
   const { can, inTeam } = useAuth()
@@ -26,6 +30,7 @@ export default function AttendancePage() {
   const [adding, setAdding] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const canEdit = can('attendance', 2) && inTeam(team?.id)
+  const edits = useManualEdits(team?.id)
 
   // months that have sessions, newest first; open the latest by default
   const latestMonths = useLatest()
@@ -65,8 +70,9 @@ export default function AttendancePage() {
     const { error } = clear
       ? await supabase.from('attendance').delete().eq('day_id', day.id).in('player_id', players)
       : await supabase.from('attendance').upsert(players.map(p => ({ day_id: day.id, player_id: p, minutes, code })))
-    if (error) { setMarks(prev); setErr(errMsg(error)) }
+    if (error) { setMarks(prev); setErr(errMsg(error)) } else edits.reload()
   }
+  const reverted = () => { load(); edits.reload() }
 
   const players = useMemo(() => (roster ?? []).filter(r => r.status !== 'left'), [roster])
   const totals = (pid: string) => {
@@ -106,13 +112,17 @@ export default function AttendancePage() {
                     {canEdit && <input type="checkbox" className="mr-2 h-3.5 w-3.5 align-middle accent-royal" checked={rows.size === players.length && players.length > 0} onChange={e => setRows(e.target.checked ? new Set(players.map(p => p.player_id)) : new Set())} aria-label="Tick all players" />}
                     Player
                   </th>
-                  {days.map(d => (
-                    <th key={d.id} className={cx('min-w-[38px] px-1 py-1.5 text-center font-semibold', d.kind === 'match' ? 'bg-ink text-neon' : 'text-muted', canEdit && 'cursor-pointer hover:bg-neon hover:text-ink')}
+                  {days.map(d => {
+                    const de = edits.find('team_day', { day: d.day, seq: d.seq })
+                    return (
+                    <th key={d.id} className={cx('relative min-w-[38px] px-1 py-1.5 text-center font-semibold', d.kind === 'match' ? 'bg-ink text-neon' : 'text-muted', canEdit && 'cursor-pointer hover:bg-neon hover:text-ink')}
                       title={`${new Date(d.day + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' })} · ${d.kind}${d.minutes ? ` · ${d.minutes}′` : ''}${canEdit ? ' · click to mark ' + (rows.size ? 'the ticked players' : 'everyone') : ''}`}
                       onClick={e => openCell(e, d, rows.size ? [...rows] : players.map(p => p.player_id))}>
                       <div>{+d.day.slice(8)}</div><div className="text-[9px] font-normal opacity-70">{d.kind === 'match' ? 'M' : d.kind === 'training' ? (d.label === 'Morning' ? 'AM' : d.label === 'Afternoon' ? 'PM' : d.seq > 1 ? '2' : '') : d.kind.slice(0, 2).toUpperCase()}</div>
+                      {de && <EditedMark edit={de} describe={dayText} canEdit={canEdit} onReverted={reverted} />}
                     </th>
-                  ))}
+                    )
+                  })}
                   <th className="px-2 py-2 text-right font-semibold text-muted">Sessions</th>
                   <th className="px-3 py-2 text-right font-semibold text-muted">Minutes</th>
                 </tr></thead>
@@ -126,10 +136,12 @@ export default function AttendancePage() {
                       </td>
                       {days.map(d => {
                         const m = marks[d.id + r.player_id]
+                        const me = edits.find('attendance', { day: d.day, seq: d.seq, player: r.player_id })
                         return (
-                          <td key={d.id} className={cx('h-8 border-l border-line/60 p-0.5 text-center', canEdit && 'cursor-pointer hover:bg-paper')} onClick={e => openCell(e, d, [r.player_id])}>
+                          <td key={d.id} className={cx('relative h-8 border-l border-line/60 p-0.5 text-center', canEdit && 'cursor-pointer hover:bg-paper')} onClick={e => openCell(e, d, [r.player_id])}>
                             {m?.code ? <span className={cx('inline-block min-w-[26px] rounded px-1 py-0.5 text-[10px] font-bold', codeTone(m.code))} title={CODE_LABEL[m.code] ?? m.code}>{m.code}</span>
                               : m?.minutes ? <span className={cx('font-semibold', m.minutes >= (d.minutes ?? 60) ? 'text-good' : 'text-warn')}>{m.minutes}</span> : <span className="text-faint">·</span>}
+                            {me && <EditedMark edit={me} describe={markText} canEdit={canEdit} onReverted={reverted} />}
                           </td>
                         )
                       })}
@@ -149,7 +161,7 @@ export default function AttendancePage() {
       </>)}
 
       {cell && <CellMenu cell={cell} onClose={() => setCell(null)} onPick={(mins, code) => setMark(cell.day, cell.players, mins, code)} />}
-      {adding && team && <AddDayModal teamId={team.id} month={month} onClose={() => setAdding(false)} onDone={day => { setAdding(false); setMonth(day.slice(0, 7)); setMonths(m => [...new Set([day.slice(0, 7), ...m])]); load() }} />}
+      {adding && team && <AddDayModal teamId={team.id} month={month} onClose={() => setAdding(false)} onDone={day => { setAdding(false); setMonth(day.slice(0, 7)); setMonths(m => [...new Set([day.slice(0, 7), ...m])]); load(); edits.reload() }} />}
     </div>
   )
 }

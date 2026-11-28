@@ -88,6 +88,7 @@ export const STAFF_TOURS: TourMap = {
   squads: [
     { target: 'team-season', title: 'Season', body: 'Choose the season. The running season opens first.' },
     { target: 'team-tabs', title: 'Teams', body: 'Every Tony team of that season. The same choice carries over to attendance, tests, training and matches.' },
+    { target: 'team-synced', title: 'Read from the sheets', body: 'The sheets of this team in the Talent folder are read into the screen. What you change here stays and gets a small dot while it differs from the sheet; click the dot to see what the sheet says or to go back to it.' },
     { target: 'squad-stats', title: 'The squad in numbers', body: 'Players, training sessions, attendance and goals of the season.' },
     { target: 'squad-table', title: 'The players', body: 'Attendance, minutes, matches, goals, the latest speed and body tests and the evaluation of each player. Click a name for the full player card.' },
     { target: 'page-actions', title: 'Add players', body: 'Add several players to the squad at once, for example the ones selected at the national final.' },
