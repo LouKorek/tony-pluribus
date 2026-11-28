@@ -388,7 +388,7 @@ create or replace function public.tony_identity_merge(p_project uuid) returns in
 language plpgsql security definer set search_path = public as $$
 declare r record; n int := 0; d public.players;
 begin
-  for r in select * from public.tony_identity_pairs(p_project) loop
+  for r in select x.* from public.tony_identity_pairs(p_project) x order by (select count(*) from public.attendance a where a.player_id = x.drop_id) desc, x.drop_id loop
     if exists (select 1 from public.players where id = r.drop_id and merged_into is null) and exists (select 1 from public.players where id = r.keep_id and merged_into is null) then
       select * into d from public.players where id = r.drop_id;
       perform public.merge_players_core(r.keep_id, r.drop_id);
