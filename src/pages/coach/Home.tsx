@@ -3,6 +3,7 @@ import { useAuth } from '../../lib/auth'
 import { Card, cx } from '../../components/ui'
 import { STAGE_T, useCoachPointsName, useFmt, useLocal, useT } from './i18n'
 import { pendingInvites, useCoach } from './data'
+import { daysAgo, levelBar, today as kigaliToday } from './day'
 import { MiniStat, Section, fmtTime, name, useGo } from './shared'
 import { eligibleFor } from './Schedule'
 import { ProgrammeStatusCard } from './Team'
@@ -18,16 +19,18 @@ export default function HomeScreen() {
   const L = useLocal()
   const invites = pendingInvites(squad)
   const campsWithRoom = camps.filter(c => eligibleFor(c, squad, groups).some(e => !e.already)).length
-  const first = preview ? 'coach' : (profile?.full_name || profile?.username || '').split(' ')[0]
+  const first = preview ? t('coachWord') : (profile?.full_name || profile?.username || '').split(' ')[0]
   const active = squad.filter(p => p.squad_status === 'active')
   const noPhoto = active.filter(p => !p.photo_path).length
-  const today = new Date().toISOString().slice(0, 10)
-  const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10)
-  const sessions30 = sessions.filter(s => s.held_on >= new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)).length
+  const today = kigaliToday()
+  const weekAgo = daysAgo(7)
+  const sessions30 = sessions.filter(s => s.held_on >= daysAgo(30)).length
   const loggedThisWeek = sessions.some(s => s.held_on >= weekAgo)
   const toConfirm = schedule.filter(c => c.booking?.status === 'proposed' && c.booking.day_date && c.booking.day_date >= today)
   const next = schedule.filter(c => c.booking?.day_date && c.booking.day_date >= today).sort((a, b) => a.booking!.day_date!.localeCompare(b.booking!.day_date!))[0]
     ?? schedule.filter(c => c.starts_on && c.starts_on >= today && c.my_players > 0).sort((a, b) => a.starts_on!.localeCompare(b.starts_on!))[0]
+
+  const bar = progress ? levelBar(progress) : null
 
   const actions: { key: string; icon: typeof Trophy; iconCls: string; title: string; sub?: string; to: string }[] = []
   for (const { player, item } of invites) actions.push({ key: item.id, icon: Trophy, iconCls: 'bg-royal-soft text-royal', title: `${name(player)} · ${pick(STAGE_T[item.stage])}`, sub: `${t('replyInvite')}${item.rsvp_deadline ? ` · ${t('replyBy')} ${F.date(item.rsvp_deadline, false)}` : ''}`, to: '/schedule' })
@@ -35,7 +38,7 @@ export default function HomeScreen() {
   if (campsWithRoom > 0) actions.push({ key: 'open', icon: CalendarDays, iconCls: 'bg-neon text-ink', title: `${t('openCampsCta')}: ${campsWithRoom}`, to: '/schedule' })
   if (squad.length === 0) actions.push({ key: 'add', icon: UserPlus, iconCls: 'bg-ink text-neon', title: t('addPlayer'), sub: t('emptySquadHint'), to: '/team?add=1' })
   if (squad.length > 0 && !loggedThisWeek && !preview) actions.push({ key: 'log', icon: ClipboardList, iconCls: 'bg-grass-soft text-grass', title: t('logThisWeek'), sub: t('noSessionsHint'), to: '/team?tab=training' })
-  const monthAgo = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
+  const monthAgo = daysAgo(30)
   if (squad.length >= 8 && !matches.some(m => m.played_on >= monthAgo) && !preview) actions.push({ key: 'match', icon: Swords, iconCls: 'bg-royal-soft text-royal', title: t('logMatch'), sub: t('noMatchesHint'), to: '/team?tab=matches' })
   if (academy && !academy.equipment_updated_at && squad.length > 0 && !preview) actions.push({ key: 'equip', icon: Package, iconCls: 'bg-paper text-muted', title: t('equipmentTitle'), sub: t('equipmentHint'), to: '/team?tab=academy' })
   if (academy && !academy.complete && !preview) actions.push({ key: 'acad', icon: MapPin, iconCls: 'bg-paper text-muted', title: t('completeAcademy'), sub: t('academyProfileHint'), to: '/team?tab=academy' })
@@ -76,16 +79,16 @@ export default function HomeScreen() {
         </Card>
       </Section>
 
-      {progress && (
+      {progress && bar && (
         <button onClick={() => nav('/progress')} data-tour="coach-progress" className="mt-7 flex w-full items-center gap-4 rounded-xl border border-ink bg-ink p-4 text-left text-white hover:border-neon">
           <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-neon text-ink"><Trophy size={22} /></span>
           <span className="min-w-0 flex-1">
-            <span className="label-caps block text-[11px] text-neon">{t('yourLevel')} · {L(progress.level).label}</span>
+            <span className="label-caps block text-[11px] text-neon">{t('yourLevel')} · {L(progress.level).label || '—'}</span>
             <span className="mt-0.5 block font-display text-[26px] font-semibold leading-none">{progress.points} <span className="text-base font-medium text-white/60">{pn.many}</span></span>
             <span className="mt-1.5 block h-1.5 w-full overflow-hidden rounded-full bg-white/15">
-              <span className={cx('block h-full rounded-full bg-neon')} style={{ width: `${progress.level.next ? Math.min(100, Math.round(((progress.points - progress.level.min_points) / (progress.level.next.min_points - progress.level.min_points)) * 100)) : 100}%` }} />
+              <span className={cx('block h-full rounded-full bg-neon')} style={{ width: `${bar.pct}%` }} />
             </span>
-            <span className="mt-1 block text-xs text-white/60">{progress.level.next ? `${progress.level.next.min_points - progress.points} ${pn.many} ${t('toNext')} ${L(progress.level.next).label}` : t('topLevel')}{progress.rank.province ? ` · ${t('rankProvince')} #${progress.rank.province}` : ''}</span>
+            <span className="mt-1 block text-xs text-white/60">{bar.next ? `${bar.next.min_points - progress.points} ${pn.many} ${t('toNext')} ${L(bar.next).label}` : t('topLevel')}{progress.rank.province ? ` · ${t('rankProvince')} #${progress.rank.province}` : ''}</span>
           </span>
           <ChevronRight size={18} className="text-white/60" />
         </button>

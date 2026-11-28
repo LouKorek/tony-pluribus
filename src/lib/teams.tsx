@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { supabase, type Season } from './supabase'
 import { useAuth } from './auth'
 import { Select, cx } from '../components/ui'
+import { useLatest } from './latest'
 
 export interface Team { id: string; season_id: string; name: string; age_group: string | null; competitions: string | null; folder: string | null; sort: number }
 export interface TeamPlayer { id: string; team_id: string; player_id: string; position: string | null; slot: number | null; shirt: number | null; status: 'active' | 'injured' | 'loan' | 'left'; notes: string | null
@@ -10,7 +11,7 @@ export interface TeamDay { id: string; team_id: string; day: string; seq: number
 export interface Mark { day_id: string; player_id: string; minutes: number | null; code: string | null }
 export interface Measurement { id: string; player_id: string; team_id: string | null; taken_on: string | null; metric: Metric; value: number; note: string | null }
 export type Metric = 'sprint_10m' | 'sprint_20m' | 'sprint_30m' | 'weight_kg' | 'height_cm' | 'foot_cm' | 'shoe_size' | 'hand_size' | 'cj_cm' | 'yoyo_m' | 'other'
-export interface Match { id: string; team_id: string; number: number | null; played_on: string | null; competition: string; opponent: string; venue: 'home' | 'away' | 'neutral' | null; goals_for: number | null; goals_against: number | null; notes: string | null; report_file_id: string | null }
+export interface Match { id: string; team_id: string; number: number | null; played_on: string | null; competition: string; opponent: string; venue: 'home' | 'away' | 'neutral' | null; goals_for: number | null; goals_against: number | null; notes: string | null; report_file_id: string | null; ht_for?: number | null; ht_against?: number | null; kickoff?: string | null; venue_name?: string | null }
 export interface MatchPlayer { match_id: string; player_id: string; minutes: number | null; goals: number; assists: number; yellow: number; red: number; started: boolean | null }
 export interface TrainingPlan { id: string; team_id: string; number: number | null; day: string | null; month: string | null; microcycle: string | null; objective: string | null; notes: string | null; file_id: string | null }
 export interface Evaluation { id: string; player_id: string; season_id: string; grade: 'A' | 'B' | 'C' | 'D' | null; potential: number | null; performance: number | null; summary: string | null; report_file_id: string | null }
@@ -43,11 +44,17 @@ export function useTeamSeason() {
 export function useTeams(seasonId: string | undefined) {
   const [teams, setTeams] = useState<Team[] | null>(null)
   const [teamId, setTeamId] = useState<string | null>(() => { try { return sessionStorage.getItem('tonynext.team') } catch { return null } })
+  const latest = useLatest()
   useEffect(() => {
     if (!seasonId) return
+    const live = latest()
     setTeams(null)
-    supabase.from('teams').select('*').eq('season_id', seasonId).order('sort').then(({ data }) => setTeams((data as Team[]) ?? []))
-  }, [seasonId])
+    const load = async () => {
+      const { data } = await supabase.from('teams').select('*').eq('season_id', seasonId).order('sort')
+      if (live()) setTeams((data as Team[]) ?? [])
+    }
+    load()
+  }, [seasonId, latest])
   const team = useMemo(() => teams?.find(t => t.id === teamId) ?? teams?.[0] ?? null, [teams, teamId])
   const pick = useCallback((id: string) => { setTeamId(id); try { sessionStorage.setItem('tonynext.team', id) } catch { /* storage blocked */ } }, [])
   return { teams, team, pick }
@@ -55,12 +62,15 @@ export function useTeams(seasonId: string | undefined) {
 
 export function useRoster(teamId: string | undefined) {
   const [roster, setRoster] = useState<TeamPlayer[] | null>(null)
+  const latest = useLatest()
   const load = useCallback(async () => {
     if (!teamId) return
+    const live = latest()
     const { data } = await supabase.from('team_players').select('*, player:players(id, first_name, last_name, birth_year, birth_date, photo_file_id, academy_id)').eq('team_id', teamId)
+    if (!live()) return
     const list = ((data as TeamPlayer[]) ?? []).sort((a, b) => POS_ORDER.indexOf(a.position ?? 'Z') - POS_ORDER.indexOf(b.position ?? 'Z') || pname(a.player).localeCompare(pname(b.player)))
     setRoster(list)
-  }, [teamId])
+  }, [teamId, latest])
   useEffect(() => { setRoster(null); load() }, [load])
   return { roster, reload: load }
 }

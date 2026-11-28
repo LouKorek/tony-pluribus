@@ -4,6 +4,7 @@ import { supabase, errMsg } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { CODE_LABEL, TeamBar, pname, useRoster, useTeamSeason, useTeams, type Mark, type TeamDay } from '../../lib/teams'
 import { Alert, Button, Card, Empty, Field, Input, Modal, PageHeader, Select, Spinner, cx } from '../../components/ui'
+import { useLatest } from '../../lib/latest'
 
 const CODES = ['A', 'JA', 'I', 'SI', 'S', 'M', 'SM', 'TM', 'PT', '*']
 const codeTone = (c: string) => ['A'].includes(c) ? 'bg-danger text-white' : ['I', 'SI'].includes(c) ? 'bg-warn text-white' : ['JA', 'S'].includes(c) ? 'bg-black/15 text-text' : ['M', 'SM'].includes(c) ? 'bg-ink text-neon' : 'bg-info-soft text-info'
@@ -27,26 +28,33 @@ export default function AttendancePage() {
   const canEdit = can('attendance', 2) && inTeam(team?.id)
 
   // months that have sessions, newest first; open the latest by default
+  const latestMonths = useLatest()
   useEffect(() => {
     if (!team) return
+    const live = latestMonths()
     setMonth(null)
     supabase.from('team_days').select('day').eq('team_id', team.id).order('day', { ascending: false }).limit(1000).then(({ data }) => {
+      if (!live()) return
       const ms = [...new Set(((data as { day: string }[]) ?? []).map(d => d.day.slice(0, 7)))]
       setMonths(ms)
       setMonth(ms[0] ?? new Date().toISOString().slice(0, 7))
     })
-  }, [team])
+  }, [team, latestMonths])
 
+  const latest = useLatest()
   const load = useCallback(async () => {
     if (!team || !month) return
+    const live = latest()
     const end = shiftMonth(month, 1)
     const { data: d } = await supabase.from('team_days').select('*').eq('team_id', team.id).gte('day', `${month}-01`).lt('day', `${end}-01`).order('day').order('seq')
+    if (!live()) return
     const list = (d as TeamDay[]) ?? []
-    setDays(list)
-    if (!list.length) { setMarks({}); return }
+    if (!list.length) { setDays(list); setMarks({}); return }
     const { data: a } = await supabase.from('attendance').select('*').in('day_id', list.map(x => x.id))
+    if (!live()) return
+    setDays(list)
     setMarks(Object.fromEntries(((a as Mark[]) ?? []).map(m => [m.day_id + m.player_id, m])))
-  }, [team, month])
+  }, [team, month, latest])
   useEffect(() => { setDays(null); load() }, [load])
 
   async function setMark(day: TeamDay, players: string[], minutes: number | null, code: string | null) {

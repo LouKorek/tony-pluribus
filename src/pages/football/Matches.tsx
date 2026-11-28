@@ -4,6 +4,7 @@ import { supabase, errMsg } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { TeamBar, pname, useFileLinks, useRoster, useTeamSeason, useTeams, type Match, type MatchPlayer, type TeamPlayer } from '../../lib/teams'
 import { Alert, Button, Card, DeleteButton, Empty, Field, Input, Modal, MultiSelect, PageHeader, Select, Spinner, Stat, Textarea, cx } from '../../components/ui'
+import { useLatest } from '../../lib/latest'
 
 const result = (m: Match) => m.goals_for == null || m.goals_against == null ? null : m.goals_for > m.goals_against ? 'W' : m.goals_for < m.goals_against ? 'L' : 'D'
 const COMPETITIONS = ['Friendly', 'League', 'TDS', '2nd Division', '3rd Division', 'U17 League', 'U20 League', 'Tournament', 'Cup']
@@ -20,34 +21,39 @@ export default function MatchesPage() {
   const canEdit = can('matches', 2) && inTeam(team?.id)
   const files = useFileLinks(matches?.map(m => m.report_file_id) ?? [])
 
+  const latest = useLatest()
   const load = useCallback(async () => {
     if (!team) return
+    const live = latest()
     const { data } = await supabase.from('matches').select('*').eq('team_id', team.id).order('played_on', { ascending: false, nullsFirst: false }).order('number', { ascending: false })
+    if (!live()) return
     const list = (data as Match[]) ?? []
     setMatches(list)
     if (list.length) {
       const { data: mp } = await supabase.from('match_players').select('match_id, goals, player:players(first_name, last_name)').in('match_id', list.map(m => m.id)).gt('goals', 0)
+      if (!live()) return
       const by: Record<string, string[]> = {}
       for (const r of (mp as unknown as { match_id: string; goals: number; player: { first_name: string; last_name: string } }[]) ?? []) (by[r.match_id] = by[r.match_id] ?? []).push(`${r.player.last_name !== '—' ? r.player.last_name : r.player.first_name}${r.goals > 1 ? ` ×${r.goals}` : ''}`)
       setScorers(Object.fromEntries(Object.entries(by).map(([k, v]) => [k, v.join(', ')])))
     }
-  }, [team])
+  }, [team, latest])
   useEffect(() => { setMatches(null); load() }, [load])
 
-  const shown = (matches ?? []).filter(m => !comp.length || comp.includes(m.competition))
+  const comps = [...new Set((matches ?? []).map(m => m.competition))]
+  const compOn = comp.filter(c => comps.includes(c))
+  const shown = (matches ?? []).filter(m => !compOn.length || compOn.includes(m.competition))
   const rec = useMemo(() => {
     const r = { p: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0 }
     for (const m of shown) { const x = result(m); if (!x) continue; r.p++; if (x === 'W') r.w++; else if (x === 'D') r.d++; else r.l++; r.gf += m.goals_for ?? 0; r.ga += m.goals_against ?? 0 }
     return r
   }, [shown])
-  const comps = [...new Set((matches ?? []).map(m => m.competition))]
 
   return (
     <div>
       <PageHeader eyebrow="Teams" title="Matches" description="Results, scorers and cards of every match, with the match report from the Talent folder." />
       <TeamBar seasonId={season?.id} onSeason={setSeason} seasons={seasons} teams={teams} teamId={team?.id} onTeam={pick}
         extra={<>
-          {comps.length > 1 && <MultiSelect className="w-52" placeholder="All competitions" value={comp} onChange={setComp} options={comps.map(c => ({ value: c, label: c }))} />}
+          {comps.length > 1 && <MultiSelect className="w-52" placeholder="All competitions" value={compOn} onChange={setComp} options={comps.map(c => ({ value: c, label: c }))} />}
           {canEdit && team && <Button variant="primary" onClick={() => setOpen('new')}><Plus size={16} /> New match</Button>}
         </>} />
       {!team ? (teams ? <Card><Empty icon={<Swords size={20} />} title="No team this season" /></Card> : <Spinner />) : (<>
@@ -70,8 +76,8 @@ export default function MatchesPage() {
                       <td className="whitespace-nowrap px-3 py-2">{m.played_on ? new Date(m.played_on + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : <span className="text-faint">{m.number ? `Match ${m.number}` : '—'}</span>}</td>
                       <td className="px-3 py-2 text-muted">{m.competition}</td>
                       <td className="px-3 py-2 font-semibold">{m.opponent}</td>
-                      <td className="px-3 py-2 text-xs text-muted">{m.venue === 'home' ? 'Home' : m.venue === 'away' ? 'Away' : ''}</td>
-                      <td className="px-3 py-2">{r ? <span className={cx('inline-flex min-w-[52px] justify-center rounded-md px-2 py-0.5 font-display text-base font-semibold', r === 'W' ? 'bg-good text-white' : r === 'L' ? 'bg-royal text-white' : 'bg-black/10')}>{m.goals_for}–{m.goals_against}</span> : '—'}</td>
+                      <td className="px-3 py-2 text-xs text-muted" title={[m.venue_name, m.kickoff?.slice(0, 5)].filter(Boolean).join(' · ') || undefined}>{m.venue === 'home' ? 'Home' : m.venue === 'away' ? 'Away' : ''}</td>
+                      <td className="px-3 py-2">{r ? <span className={cx('inline-flex min-w-[52px] justify-center rounded-md px-2 py-0.5 font-display text-base font-semibold', r === 'W' ? 'bg-good text-white' : r === 'L' ? 'bg-royal text-white' : 'bg-black/10')}>{m.goals_for}–{m.goals_against}</span> : '—'}{r && m.ht_for != null && m.ht_against != null && <span className="ml-2 whitespace-nowrap text-xs text-faint" title="Half time">HT {m.ht_for}–{m.ht_against}</span>}</td>
                       <td className="max-w-[280px] truncate px-3 py-2 text-muted">{scorers[m.id] ?? ''}</td>
                       <td className="px-3 py-2">{m.report_file_id && files[m.report_file_id] ? <a onClick={e => e.stopPropagation()} href={files[m.report_file_id].url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-royal hover:underline"><FileText size={13} /> PDF</a> : ''}</td>
                     </tr>

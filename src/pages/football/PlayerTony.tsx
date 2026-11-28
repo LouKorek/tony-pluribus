@@ -3,6 +3,7 @@ import { Camera, FileText } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { GRADE_LABEL, METRIC_LABEL, POS_LABEL, useFileLinks, type Measurement } from '../../lib/teams'
 import { Badge, cx } from '../../components/ui'
+import { useLatest } from '../../lib/latest'
 
 interface Membership { position: string | null; status: string; team: { id: string; name: string; season: { label: string } } }
 interface Ev { grade: string | null; summary: string | null; report_file_id: string | null; season: { label: string } }
@@ -16,7 +17,9 @@ export function PlayerTony({ playerId, photoId }: { playerId: string; photoId?: 
   const [evs, setEvs] = useState<Ev[]>([])
   const links = useFileLinks([photoId, ...evs.map(e => e.report_file_id)])
 
+  const newest = useLatest()
   useEffect(() => {
+    const live = newest()
     Promise.all([
       supabase.from('team_players').select('position, status, team:teams(id, name, season:seasons(label))').eq('player_id', playerId),
       supabase.from('measurements').select('*').eq('player_id', playerId).order('taken_on'),
@@ -24,6 +27,7 @@ export function PlayerTony({ playerId, photoId }: { playerId: string; photoId?: 
       supabase.from('attendance').select('minutes').eq('player_id', playerId).gt('minutes', 0),
       supabase.from('evaluations').select('grade, summary, report_file_id, season:seasons(label)').eq('player_id', playerId),
     ]).then(([t, m, mp, a, e]) => {
+      if (!live()) return
       setTeams(((t.data as unknown as Membership[]) ?? []).sort((x, y) => y.team.season.label.localeCompare(x.team.season.label)))
       setMeas((m.data as Measurement[]) ?? [])
       const ms = (mp.data as { goals: number; assists: number; yellow: number; red: number }[]) ?? []
@@ -32,7 +36,7 @@ export function PlayerTony({ playerId, photoId }: { playerId: string; photoId?: 
       setAtt({ trained: as.length, minutes: as.reduce((s, x) => s + (x.minutes ?? 0), 0) })
       setEvs(((e.data as unknown as Ev[]) ?? []).sort((x, y) => y.season.label.localeCompare(x.season.label)))
     })
-  }, [playerId])
+  }, [playerId, newest])
 
   if (!teams || (!teams.length && !meas.length && !evs.length)) return null
   const latest = (metric: Measurement['metric']) => [...meas].reverse().find(x => x.metric === metric)

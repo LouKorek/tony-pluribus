@@ -3,6 +3,7 @@ import { Award, CalendarCheck, Camera, CheckCheck, ChevronDown, ChevronUp, Clipb
 import { Card, Empty, cx } from '../../components/ui'
 import { useCoachGeo, useCoachPointsName, useFmt, useLocal, useT } from './i18n'
 import { useCoach, type BadgeInfo, type Rule } from './data'
+import { levelBar } from './day'
 import { ScreenTitle, Section } from './shared'
 
 const ICONS: Record<string, LucideIcon> = { 'user-plus': UserPlus, users: Users, camera: Camera, flame: Flame, star: Star, trophy: Trophy, medal: Medal, crown: Crown, clock: Clock, award: Award, 'id-card': IdCard, 'shield-check': ShieldCheck, shirt: Shirt, 'users-round': UsersRound, package: Package, 'clipboard-list': ClipboardList, sparkles: Sparkles, hand: Hand, 'check-check': CheckCheck, swords: Swords, goal: Goal, tent: Tent, eye: Eye, 'calendar-check': CalendarCheck }
@@ -18,9 +19,7 @@ export default function ProgressScreen() {
   const [allRules, setAllRules] = useState(false)
   if (!progress) return <Card><Empty icon={<Trophy size={20} />} title={t('progress')}>{t('noProgressYet')}</Empty></Card>
   const { points, season_points, level, badges, rules, history, rank, province_board, reviews } = progress
-  const next = level.next
-  const span = next ? next.min_points - level.min_points : 1
-  const pct = next ? Math.min(100, Math.round(((points - level.min_points) / span) * 100)) : 100
+  const { next, base, pct } = levelBar(progress)
   const earned = badges.filter(b => b.earned_at)
   const shownHistory = allHistory ? history : history.slice(0, 6)
   const shownRules = allRules ? rules : rules.slice(0, 6)
@@ -33,7 +32,7 @@ export default function ProgressScreen() {
         <div className="flex items-end justify-between gap-3">
           <div>
             <div className="label-caps text-[11px] text-neon">{t('level')}</div>
-            <div className="mt-1 font-display text-[40px] font-semibold leading-none">{L(level).label}</div>
+            <div className="mt-1 font-display text-[40px] font-semibold leading-none">{L(level).label || '—'}</div>
           </div>
           <div className="text-right">
             <div className="font-display text-[40px] font-semibold leading-none text-neon">{points}</div>
@@ -42,7 +41,7 @@ export default function ProgressScreen() {
         </div>
         <div className="mt-4 h-2 overflow-hidden rounded-full bg-white/15"><div className="h-full rounded-full bg-neon transition-all" style={{ width: `${pct}%` }} /></div>
         <div className="mt-2 flex justify-between text-xs text-white/60">
-          <span>{L(level).label} · {level.min_points}</span>
+          <span>{L(level).label || '—'} · {base}</span>
           <span>{next ? `${next.min_points - points} ${pn.many} ${t('toNext')} ${L(next).label}` : t('topLevel')}</span>
         </div>
       </Card>

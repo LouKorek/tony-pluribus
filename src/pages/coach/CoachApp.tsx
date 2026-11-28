@@ -7,13 +7,15 @@ import { supabase } from '../../lib/supabase'
 import { notifTarget, notifText, useNotifications } from '../../lib/notifications'
 import { PrefsMatrix, PushCard } from '../../components/NotificationPrefs'
 import { SyncButton } from '../../components/SyncStatus'
+import { syncState } from '../../lib/offline'
 import { ThemeButton } from '../../lib/theme'
 import { Alert, Button, Card, Empty, Spinner, cx } from '../../components/ui'
 import { Brand } from '../../layouts/AppShell'
-import { LangProvider, OUTBOX_RW, useFmt, useT } from './i18n'
+import { LangProvider, OUTBOX_RW, useFmt, useServerError, useT } from './i18n'
 import { TourProvider, useTour } from '../../lib/tour'
 import { COACH_TOURS } from './tours'
 import { CoachDataProvider, pendingInvites, useCoach } from './data'
+import { today as kigaliToday } from './day'
 import { ScreenTitle, useGo } from './shared'
 import HomeScreen from './Home'
 import TeamScreen from './Team'
@@ -81,9 +83,11 @@ function CoachHelp() {
 function Shell({ children }: { children: ReactNode }) {
   const { signOut } = useAuth()
   const { t, lang, setLang, languages } = useT()
+  const serr = useServerError()
   const { loading, error, notifs, squad, schedule, preview, base, academy } = useCoach()
   const unread = notifs.filter(n => !n.read_at).length
-  const today = new Date().toISOString().slice(0, 10)
+  const today = kigaliToday()
+  const leave = () => { const { pending, failed } = syncState(); const n = pending + failed; if (!n || confirm(t('signOutPending').replace('{n}', String(n)))) signOut() }
   const waiting = pendingInvites(squad).length + schedule.filter(c => c.booking?.status === 'proposed' && (c.booking.day_date ?? '') >= today).length
   const tabs = [
     { to: base || '/', label: t('home'), icon: HomeIcon, count: 0 },
@@ -112,7 +116,7 @@ function Shell({ children }: { children: ReactNode }) {
                 ))}
               </div>
             )}
-            {!preview && <SyncButton labels={{ offline: t('offline'), offlineHint: t('offlineHint'), savedCopy: t('savedCopy'), pending: t('pendingChanges'), failed: t('failedChanges'), sendNow: t('sendNow'), syncing: t('syncing'), allSent: t('allSent'), discard: t('discard'), retry: t('retry'), title: t('outboxTitle'), items: lang === 'rw' ? OUTBOX_RW : undefined }} />}
+            {!preview && <SyncButton labels={{ offline: t('offline'), offlineHint: t('offlineHint'), savedCopy: t('savedCopy'), pending: t('pendingChanges'), failed: t('failedChanges'), sendNow: t('sendNow'), syncing: t('syncing'), allSent: t('allSent'), discard: t('discard'), retry: t('retry'), title: t('outboxTitle'), items: lang === 'rw' ? OUTBOX_RW : undefined, errorText: serr }} />}
             <InstallButton variant="icon" label={t('installApp')} />
             <ThemeButton labels={[t('nightMode'), t('dayMode')]} />
             <CoachHelp />
@@ -120,7 +124,7 @@ function Shell({ children }: { children: ReactNode }) {
               <Bell size={18} />
               {unread > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-neon" />}
             </NavLink>}
-            {!preview && <button onClick={signOut} className="rounded-md p-2 text-white/60 hover:bg-white/10 hover:text-white" aria-label={t('signOut')} title={t('signOut')}><LogOut size={17} /></button>}
+            {!preview && <button onClick={leave} className="rounded-md p-2 text-white/60 hover:bg-white/10 hover:text-white" aria-label={t('signOut')} title={t('signOut')}><LogOut size={17} /></button>}
           </div>
         </div>
         <nav data-tour="coach-tabs" className="mx-auto hidden max-w-3xl gap-1 px-3 pb-2 sm:flex">
@@ -135,7 +139,7 @@ function Shell({ children }: { children: ReactNode }) {
       </header>
 
       <main className="mx-auto max-w-3xl px-4 pb-28 pt-6 sm:pb-12">
-        {error && <div className="mb-4"><Alert>{error}</Alert></div>}
+        {error && <div className="mb-4"><Alert>{serr(error)}</Alert></div>}
         {loading ? <Spinner /> : children}
       </main>
 

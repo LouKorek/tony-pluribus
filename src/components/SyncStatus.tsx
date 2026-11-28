@@ -7,6 +7,8 @@ export interface SyncLabels {
   offline: string; offlineHint: string; savedCopy: string; pending: string; failed: string; sendNow: string; syncing: string; allSent: string; discard: string; retry: string; title: string
   /** texts of the outbox rows by code (see OUTBOX_EN in offline.ts); English when missing */
   items?: Record<string, string>
+  /** the server's error of a row in the reader's language */
+  errorText?: (message: string) => string
 }
 export const SYNC_EN: SyncLabels = {
   offline: 'Offline', offlineHint: 'No network. Keep working: everything you save is sent when you are back online.', savedCopy: 'Showing the last saved copy',
@@ -70,7 +72,7 @@ export function SyncPanel({ labels, s, tone }: { labels: SyncLabels; s: SyncStat
               <span className={cx('h-2 w-2 shrink-0 rounded-full', r.error ? 'bg-danger' : 'bg-warn')} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{outboxText(r.label, labels.items)}</span>
-                {r.error && <span className="block truncate text-xs text-danger">{r.error}</span>}
+                {r.error && <span className="block truncate text-xs text-danger" title={r.error}>{labels.errorText ? labels.errorText(r.error) : r.error}</span>}
               </span>
               {r.error && <button onClick={() => retryOutbox(r.id).then(reloadRows)} className="rounded p-1 text-muted hover:text-text" title={labels.retry}><RefreshCw size={13} /></button>}
               <button onClick={() => discardOutbox(r.id).then(reloadRows)} className="rounded p-1 text-muted hover:text-danger" title={labels.discard}><Trash2 size={13} /></button>

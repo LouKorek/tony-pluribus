@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { CheckCircle2, CircleAlert, Clock, FileSpreadsheet, RefreshCcw } from 'lucide-react'
+import { CheckCircle2, CircleAlert, Clock, FileSpreadsheet, RefreshCcw, Users } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import { Alert, Badge, Button, Card, PageHeader, Stat } from '../components/ui'
+import { useAuth } from '../lib/auth'
+import { Alert, Badge, Button, Card, Modal, PageHeader, Stat } from '../components/ui'
 
 interface State { last_run_at: string | null; last_ok_at: string | null; last_status: string | null; last_error: string | null; delta_link: string | null }
 interface Run { id: string; started_at: string; finished_at: string | null; status: 'running' | 'ok' | 'error'; full_scan: boolean; scheduled?: boolean; changed: number; deleted: number; error: string | null }
@@ -11,8 +12,66 @@ interface ContentStats {
   linked: { plans: number; reports: number; evaluations: number; photos: number; documents: number }
 }
 interface ContentResult { read: number; failed: number; rows: number; pending: number; files: { path: string; rows?: number; error?: string; notes?: string[] }[] }
-const KIND_LABEL: Record<string, string> = { presence: 'Presence control', speed: 'Speed tests', weight: 'Weight and height', matchstats: 'Match stats', squad: 'Squad boards', evaluations: 'Evaluations', finance: 'Finance ledgers', weekreport: 'Weekly staff reports' }
+const KIND_LABEL: Record<string, string> = { presence: 'Presence control', speed: 'Speed tests', weight: 'Weight and height', matchstats: 'Match stats', squad: 'Squad boards', evaluations: 'Evaluations', finance: 'Finance ledgers', weekreport: 'Weekly staff reports', matchreport: 'Match reports (score, half time)' }
 const when = (s: string | null) => s ? new Date(s).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'
+
+interface Candidate { id: string; name: string; teams: string | null }
+interface OpenName { player_id: string; name: string; teams: string | null; candidates: Candidate[] }
+
+/** Names in the files that fit more than one player: the system joins a record only when one player fits; these wait for a person. */
+function OpenNames() {
+  const { can } = useAuth()
+  const canEdit = can('players', 2)
+  const [rows, setRows] = useState<OpenName[] | null>(null)
+  const [ask, setAsk] = useState<{ row: OpenName; into: Candidate | null } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.rpc('tony_identity_open')
+    if (error) setError(error.message); else setRows((data as OpenName[]) ?? [])
+  }, [])
+  useEffect(() => { load() }, [load])
+  async function decide() {
+    if (!ask) return
+    setBusy(true); setError(null)
+    const { error } = ask.into
+      ? await supabase.rpc('merge_players', { p_keep: ask.into.id, p_drop: ask.row.player_id })
+      : await supabase.rpc('tony_identity_keep', { p_player: ask.row.player_id })
+    setBusy(false)
+    if (error) { setError(error.message); return }
+    setAsk(null); load()
+  }
+  if (!rows?.length && !error) return null
+  return (
+    <Card data-tour="sync-names" className="mb-5 overflow-hidden">
+      <div className="border-b border-line bg-paper/70 px-4 py-2.5">
+        <div className="flex items-center gap-2 text-xs font-semibold text-muted"><Users size={14} /> Names that fit more than one player <Badge tone="warn">{rows?.length ?? 0}</Badge></div>
+        <div className="text-xs text-muted">The files sometimes write a player by his first name or nickname. When exactly one player fits, the records are joined automatically; these fit several, so a person decides. Joining moves everything the record holds (attendance, tests, matches, evaluations) to the chosen player.</div>
+      </div>
+      {error && <div className="p-3"><Alert tone="bad">{error}</Alert></div>}
+      <ul className="divide-y divide-line">{rows?.map(r => (
+        <li key={r.player_id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 text-sm">
+          <div className="w-56"><div className="font-semibold">{r.name}</div><div className="text-xs text-muted">{r.teams ?? 'No squad'}</div></div>
+          <div className="flex flex-1 flex-wrap gap-2">
+            {r.candidates.map(c => (
+              <button key={c.id} disabled={!canEdit} onClick={() => setAsk({ row: r, into: c })} title={c.teams ?? undefined}
+                className="rounded-lg border border-line-2 bg-card px-2.5 py-1 text-left text-xs hover:border-royal hover:text-royal disabled:opacity-60">
+                <span className="font-semibold">{c.name}</span>{c.teams && <span className="ml-1.5 text-muted">{c.teams}</span>}
+              </button>
+            ))}
+            <button disabled={!canEdit} onClick={() => setAsk({ row: r, into: null })} className="rounded-lg border border-dashed border-line-2 px-2.5 py-1 text-xs text-muted hover:border-text hover:text-text disabled:opacity-60">A different player</button>
+          </div>
+        </li>
+      ))}</ul>
+      <Modal open={!!ask} onClose={() => setAsk(null)} title={ask?.into ? 'Join the two records' : 'Keep as a separate player'}
+        footer={<><Button variant="ghost" onClick={() => setAsk(null)}>Cancel</Button><Button variant="primary" loading={busy} onClick={decide}>{ask?.into ? 'Join' : 'Keep separate'}</Button></>}>
+        {ask && (ask.into
+          ? <p className="text-sm">“{ask.row.name}”{ask.row.teams ? ` (${ask.row.teams})` : ''} is <b>{ask.into.name}</b>. Everything recorded under “{ask.row.name}” moves to {ask.into.name}, and the files that write him this way will find him from now on. This cannot be undone.</p>
+          : <p className="text-sm">“{ask.row.name}”{ask.row.teams ? ` (${ask.row.teams})` : ''} is none of the players listed. The record stays as it is and will not be asked about again.</p>)}
+      </Modal>
+    </Card>
+  )
+}
 
 export default function SyncCenterPage() {
   const [state, setState] = useState<State | null>(null)
@@ -48,7 +107,7 @@ export default function SyncCenterPage() {
       changed += d.changed; deleted += d.deleted; full ||= d.full
       const c = d.content
       if (c) { total.read += c.read; total.failed += c.failed; total.rows += c.rows; total.pending = c.pending; total.files.push(...c.files); setResult({ ...total, files: [...total.files] }) }
-      setMsg({ tone: 'info', text: `Reading the files… ${total.read} workbook${total.read === 1 ? '' : 's'} read, ${c?.pending ?? 0} pending.` })
+      setMsg({ tone: 'info', text: `Reading the files… ${total.read} file${total.read === 1 ? '' : 's'} read, ${c?.pending ?? 0} pending.` })
       if (!opts.content || !c || c.pending === 0 || (c.read === 0 && c.failed === 0)) break
     }
     setBusy(false)
@@ -84,7 +143,7 @@ export default function SyncCenterPage() {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper/70 px-4 py-2.5">
           <div>
             <div className="text-xs font-semibold text-muted">Content inside the files</div>
-            <div className="text-xs text-muted">Squads, presence, tests, match stats, evaluations, finance and weekly reports come from the workbooks; plans, match reports, photos and documents are linked by name. The files are the source of truth: what is in them is what the screens show.</div>
+            <div className="text-xs text-muted">Squads, presence, tests, match stats, evaluations, finance and weekly reports come from the workbooks, and the score of a match from its report; plans, photos and documents are linked by name. The files are the source of truth: what is in them is what the screens show.</div>
           </div>
           <div className="flex gap-2">
             <Button onClick={reread} disabled={busy}>Re-read all workbooks</Button>
@@ -130,6 +189,8 @@ export default function SyncCenterPage() {
           </details>
         )}
       </Card>
+
+      <OpenNames />
 
       <Card data-tour="sync-runs" className="overflow-hidden">
         <div className="border-b border-line bg-paper/70 px-4 py-2.5 text-xs font-semibold text-muted">Recent runs</div>

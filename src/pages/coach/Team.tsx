@@ -6,8 +6,9 @@ import { useAuth } from '../../lib/auth'
 import { Bolts, Logo, usePartner, useTagline } from '../../lib/brand'
 import { POSITIONS } from '../../lib/scouting'
 import { Alert, Badge, Button, Card, Drawer, Empty, Field, Input, Modal, SearchInput, Select, Textarea, cx, printArea } from '../../components/ui'
-import { STAGE_T, useFmt, useT } from './i18n'
+import { STAGE_T, useFmt, useServerError, useT } from './i18n'
 import { FOCUS, MATCH_KINDS, STAFF_ROLES, groupOf, uploadPhoto, useCoach, type Equipment, type Focus, type JourneyItem, type LogItem, type Match, type MatchKind, type MyAcademy, type Session, type SquadPlayer, type StaffMember, type StaffRole } from './data'
+import { today as kigaliToday } from './day'
 import { Avatar, JourneyBadge, PendingDot, ScreenTitle, SubTabs, lastItem, name } from './shared'
 import { EQUIPMENT_GROUPS, customCode, equipmentName, isCustom } from '../../lib/equipment'
 
@@ -112,6 +113,7 @@ function PhotoPicker({ url, onFile, onClear, label, busy, round = true }: { url:
 
 function PlayerForm({ player, onClose }: { player: SquadPlayer | null; onClose: () => void }) {
   const { t } = useT()
+  const serr = useServerError()
   const { reload, academy, photoUrl } = useCoach()
   const [f, setF] = useState({
     first_name: player?.first_name ?? '', last_name: player?.last_name ?? '', birth_year: player?.birth_year ? String(player.birth_year) : '',
@@ -146,7 +148,7 @@ function PlayerForm({ player, onClose }: { player: SquadPlayer | null; onClose: 
         if (e2) throw e2
       }
       await reload(); onClose()
-    } catch (e) { setErr((e as Error).message?.includes('upload') || (e as { statusCode?: string }).statusCode ? t('uploadFailed') : (e as Error).message) }
+    } catch (e) { setErr((e as Error).message?.includes('upload') || (e as { statusCode?: string }).statusCode ? t('uploadFailed') : serr(e)) }
     setBusy(false)
   }
 
@@ -219,6 +221,7 @@ const KINDS: [LogItem['kind'], string][] = [['note', 'noteKindNote'], ['match', 
 function PlayerDrawer({ player, onClose, onEdit }: { player: SquadPlayer | null; onClose: () => void; onEdit: (p: SquadPlayer) => void }) {
   const F = useFmt()
   const { t, pick } = useT()
+  const serr = useServerError()
   const { groups, reload, preview, photoUrl } = useCoach()
   const [confirm, setConfirm] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -233,7 +236,7 @@ function PlayerDrawer({ player, onClose, onEdit }: { player: SquadPlayer | null;
 
   async function remove() {
     const { error } = await supabase.rpc('coach_remove_player', { p_id: player!.id })
-    if (error) { setErr(error.message); setConfirm(false); return }
+    if (error) { setErr(serr(error)); setConfirm(false); return }
     await reload(); onClose()
   }
   async function addNote() {
@@ -241,7 +244,7 @@ function PlayerDrawer({ player, onClose, onEdit }: { player: SquadPlayer | null;
     setBusy(true); setErr(null)
     const { error } = await supabase.rpc('coach_log_player', { p_player: player!.id, p_kind: kind, p_text: note })
     setBusy(false)
-    if (error) return setErr(error.message)
+    if (error) return setErr(serr(error))
     setNote(''); await reload()
   }
   async function delNote(id: string) { await supabase.rpc('coach_delete_log', { p_id: id }); await reload() }
@@ -402,7 +405,7 @@ function TrainingPanel({ onEdit }: { onEdit: (s: Session) => void }) {
         <div key={s.id} className="flex items-center gap-3 px-4 py-3">
           <div className="w-12 shrink-0 text-center"><div className="font-display text-xl font-semibold leading-none">{new Date(s.held_on + 'T00:00:00').getDate()}</div><div className="text-[10px] font-semibold uppercase text-muted">{F.month(s.held_on)}</div></div>
           <button className="min-w-0 flex-1 text-left" onClick={() => !preview && onEdit(s)} disabled={preview}>
-            <div className="flex items-center gap-1.5"><span className="truncate font-semibold">{topicLabel(s) || t('training')}{s.duration_min ? <span className="font-normal text-muted"> · {s.duration_min} min</span> : ''}{s.intensity === 'hard' ? <span className="font-normal text-danger"> · {t('intHard')}</span> : s.intensity === 'light' ? <span className="font-normal text-muted"> · {t('intLight')}</span> : ''}</span>{s.pending && <PendingDot />}</div>
+            <div className="flex items-center gap-1.5"><span className="truncate font-semibold">{topicLabel(s) || t('training')}{s.duration_min ? <span className="font-normal text-muted"> · {s.duration_min} {t('minutesShort')}</span> : ''}{s.intensity === 'hard' ? <span className="font-normal text-danger"> · {t('intHard')}</span> : s.intensity === 'light' ? <span className="font-normal text-muted"> · {t('intLight')}</span> : ''}</span>{s.pending && <PendingDot />}</div>
             <div className="text-sm text-muted">{s.present}/{active} {t('present')}{s.notes ? ` · ${s.notes}` : ''}</div>
           </button>
           <div className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-black/8"><div className="h-full bg-grass" style={{ width: `${active ? Math.min(100, Math.round((s.present / active) * 100)) : 0}%` }} /></div>
@@ -417,9 +420,10 @@ function TrainingPanel({ onEdit }: { onEdit: (s: Session) => void }) {
 
 function SessionForm({ session, onClose }: { session: Session | null; onClose: () => void }) {
   const { t } = useT()
+  const serr = useServerError()
   const { squad, reload } = useCoach()
   const active = squad.filter(p => p.squad_status === 'active')
-  const today = new Date().toISOString().slice(0, 10)
+  const today = kigaliToday()
   const [f, setF] = useState({ held_on: session?.held_on ?? today, topic: session?.topic ?? '', duration_min: session?.duration_min ? String(session.duration_min) : '90', notes: session?.notes ?? '', intensity: session?.intensity ?? 'normal' })
   const [focus, setFocus] = useState<Focus[]>(session?.focus ?? ['technical'])
   const toggleFocus = (x: Focus) => setFocus(fs => (fs.includes(x) ? fs.filter(y => y !== x) : [...fs, x]))
@@ -432,7 +436,7 @@ function SessionForm({ session, onClose }: { session: Session | null; onClose: (
     if (!focus.length) { setBusy(false); return setErr(t('focusHint')) }
     const { error } = await supabase.rpc('coach_save_session', { p_id: session?.id ?? crypto.randomUUID(), p: { ...f, focus, topic: focus.map(x => t(FOCUS_T[x])).join(', '), players: [...present] } })
     setBusy(false)
-    if (error) return setErr(error.message)
+    if (error) return setErr(serr(error))
     await reload(); onClose()
   }
   return (
@@ -511,9 +515,10 @@ function MatchesPanel({ onEdit }: { onEdit: (m: Match) => void }) {
 
 function MatchForm({ match, onClose }: { match: Match | null; onClose: () => void }) {
   const { t } = useT()
+  const serr = useServerError()
   const { squad, groups, reload } = useCoach()
   const active = squad.filter(p => p.squad_status === 'active')
-  const today = new Date().toISOString().slice(0, 10)
+  const today = kigaliToday()
   const [f, setF] = useState({ played_on: match?.played_on ?? today, kind: (match?.kind ?? 'friendly') as MatchKind, opponent: match?.opponent ?? '', venue: match?.venue ?? 'home', age_group: match?.age_group ?? '', goals_for: match?.goals_for != null ? String(match.goals_for) : '', goals_against: match?.goals_against != null ? String(match.goals_against) : '', notes: match?.notes ?? '' })
   const [played, setPlayed] = useState<Map<string, number>>(new Map((match?.players ?? []).map(x => [x.player_id, x.goals])))
   const [busy, setBusy] = useState(false)
@@ -525,7 +530,7 @@ function MatchForm({ match, onClose }: { match: Match | null; onClose: () => voi
     setBusy(true); setErr(null)
     const { error } = await supabase.rpc('coach_save_match', { p_id: match?.id ?? crypto.randomUUID(), p: { ...f, players: [...played].map(([player_id, goals]) => ({ player_id, goals })) } })
     setBusy(false)
-    if (error) return setErr(error.message)
+    if (error) return setErr(serr(error))
     await reload(); onClose()
   }
   return (
@@ -619,6 +624,7 @@ function StaffCard() {
 
 function StaffForm({ member, onClose }: { member: StaffMember | null; onClose: () => void }) {
   const { t } = useT()
+  const serr = useServerError()
   const { reload } = useCoach()
   const [f, setF] = useState({ name: member?.name ?? '', role: (member?.role ?? 'assistant') as StaffRole, phone: member?.phone ?? '', since_year: member?.since_year ? String(member.since_year) : '', active: member?.active ?? true, notes: member?.notes ?? '' })
   const [busy, setBusy] = useState(false)
@@ -628,7 +634,7 @@ function StaffForm({ member, onClose }: { member: StaffMember | null; onClose: (
     setBusy(true); setErr(null)
     const { error } = await supabase.rpc('coach_save_staff', { p_id: member?.id ?? crypto.randomUUID(), p: f })
     setBusy(false)
-    if (error) return setErr(error.message)
+    if (error) return setErr(serr(error))
     await reload(); onClose()
   }
   return (
@@ -654,9 +660,21 @@ function StaffForm({ member, onClose }: { member: StaffMember | null; onClose: (
   )
 }
 
+function EqCounter({ value, onChange, disabled, cls, label }: { value: number; onChange: (v: number) => void; disabled: boolean; cls: string; label: string }) {
+  return (
+    <div className={cx('flex items-center rounded-md border', cls)}>
+      <button type="button" disabled={disabled} onClick={() => onChange(value - 1)} className="h-8 w-7 text-base font-bold leading-none disabled:opacity-40" aria-label="−">−</button>
+      <input inputMode="numeric" disabled={disabled} value={value} onChange={e => onChange(parseInt(e.target.value.replace(/\D/g, ''), 10) || 0)} onFocus={e => e.target.select()}
+        className="h-8 w-9 bg-transparent text-center text-sm font-semibold outline-none" aria-label={label} />
+      <button type="button" disabled={disabled} onClick={() => onChange(value + 1)} className="h-8 w-7 text-base font-bold leading-none disabled:opacity-40" aria-label="+">+</button>
+    </div>
+  )
+}
+
 function EquipmentCard() {
   const F = useFmt()
   const { t, lang } = useT()
+  const serr = useServerError()
   const { academy, reload, preview } = useCoach()
   const base = useMemo(() => academy?.equipment ?? [], [academy])
   const [rows, setRows] = useState<Equipment[]>(base)
@@ -665,7 +683,7 @@ function EquipmentCard() {
   const [picking, setPicking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ tone: 'good' | 'bad'; text: string } | null>(null)
-  useEffect(() => { setRows(base); setRemoved([]); setDirty(false) }, [base])
+  useEffect(() => { if (dirty) return; setRows(base); setRemoved([]) }, [base, dirty])
   const L = lang === 'rw' ? 'rw' : 'en'
   const set = (item: string, k: 'good' | 'worn' | 'needed', v: number) => { setRows(rs => rs.map(r => (r.item === item ? { ...r, [k]: Math.max(0, Math.min(999, v)) } : r))); setDirty(true) }
   const add = (codes: { code: string; label?: string }[]) => {
@@ -678,18 +696,10 @@ function EquipmentCard() {
     const payload = [...rows.map(r => ({ item: r.item, label: r.label, good: r.good, worn: r.worn, needed: r.needed, notes: r.notes })), ...removed.map(item => ({ item, remove: true }))]
     const { error } = await supabase.rpc('coach_save_equipment', { p: payload })
     setBusy(false)
-    if (error) return setMsg({ tone: 'bad', text: error.message })
+    if (error) return setMsg({ tone: 'bad', text: serr(error) })
     setDirty(false); await reload(); setMsg({ tone: 'good', text: t('done') })
   }
   const have = rows.reduce((a, r) => a + r.good + r.worn, 0), need = rows.reduce((a, r) => a + r.needed, 0)
-  const Counter = ({ r, k, cls }: { r: Equipment; k: 'good' | 'worn' | 'needed'; cls: string }) => (
-    <div className={cx('flex items-center rounded-md border', cls)}>
-      <button type="button" disabled={preview} onClick={() => set(r.item, k, r[k] - 1)} className="h-8 w-7 text-base font-bold leading-none disabled:opacity-40" aria-label="−">−</button>
-      <input inputMode="numeric" disabled={preview} value={r[k]} onChange={e => set(r.item, k, parseInt(e.target.value.replace(/\D/g, ''), 10) || 0)} onFocus={e => e.target.select()}
-        className="h-8 w-9 bg-transparent text-center text-sm font-semibold outline-none" aria-label={t(k === 'good' ? 'cGood' : k === 'worn' ? 'cWorn' : 'cNeeded')} />
-      <button type="button" disabled={preview} onClick={() => set(r.item, k, r[k] + 1)} className="h-8 w-7 text-base font-bold leading-none disabled:opacity-40" aria-label="+">+</button>
-    </div>
-  )
   return (
     <Card className="p-4" data-tour="academy-equipment">
       <div className="flex items-start justify-between gap-3">
@@ -706,9 +716,9 @@ function EquipmentCard() {
           {rows.map(r => (
             <li key={r.item} className="grid grid-cols-[1fr_auto_auto_auto_auto] items-center gap-x-2 py-1.5 text-sm">
               <span className="min-w-0 truncate font-medium">{equipmentName(r.item, L, r.label)}{isCustom(r.item) && <span className="ml-1 text-[10px] text-faint">✎</span>}{r.good + r.worn > 0 && <span className="ml-1 text-xs text-muted">· {r.good + r.worn}</span>}</span>
-              <Counter r={r} k="good" cls={r.good > 0 ? 'border-grass/50 bg-good-soft/40' : 'border-line-2'} />
-              <Counter r={r} k="worn" cls={r.worn > 0 ? 'border-warn/50 bg-warn-soft/40' : 'border-line-2'} />
-              <Counter r={r} k="needed" cls={r.needed > 0 ? 'border-royal/50 bg-royal-soft/40' : 'border-line-2'} />
+              <EqCounter value={r.good} onChange={v => set(r.item, 'good', v)} disabled={preview} cls={r.good > 0 ? 'border-grass/50 bg-good-soft/40' : 'border-line-2'} label={t('cGood')} />
+              <EqCounter value={r.worn} onChange={v => set(r.item, 'worn', v)} disabled={preview} cls={r.worn > 0 ? 'border-warn/50 bg-warn-soft/40' : 'border-line-2'} label={t('cWorn')} />
+              <EqCounter value={r.needed} onChange={v => set(r.item, 'needed', v)} disabled={preview} cls={r.needed > 0 ? 'border-royal/50 bg-royal-soft/40' : 'border-line-2'} label={t('cNeeded')} />
               {!preview ? <button type="button" onClick={() => remove(r.item)} className="rounded p-1 text-faint hover:text-danger" aria-label={t('remove')}><Trash2 size={13} /></button> : <span className="w-6" />}
             </li>
           ))}
@@ -775,16 +785,23 @@ export function ProgrammeStatusCard({ academy, compact }: { academy: MyAcademy; 
   )
 }
 
+const academyForm = (a: MyAcademy | null) => ({ contact_name: a?.contact_name ?? '', contact_phone: a?.contact_phone ?? '', venue: a?.venue ?? '', training_days: a?.training_days ?? [], training_time: a?.training_time ?? '', players_count: a?.players_count != null ? String(a.players_count) : '', age_groups: a?.age_groups ?? [], photo_path: a?.photo_path ?? '' })
+
 function AcademyPanel() {
   const { t } = useT()
+  const serr = useServerError()
   const { academy, groups, reload, preview, photoUrl } = useCoach()
-  const [f, setF] = useState(() => ({ contact_name: academy?.contact_name ?? '', contact_phone: academy?.contact_phone ?? '', venue: academy?.venue ?? '', training_days: academy?.training_days ?? [], training_time: academy?.training_time ?? '', players_count: academy?.players_count != null ? String(academy.players_count) : '', age_groups: academy?.age_groups ?? [], photo_path: academy?.photo_path ?? '' }))
+  const [f, setF] = useState(() => academyForm(academy))
+  const [touched, setTouched] = useState(false)
+  const [seen, setSeen] = useState(academy)
   const [localPhoto, setLocalPhoto] = useState<string | null>(null)
   const [pendingFile, setPendingFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ tone: 'good' | 'bad'; text: string } | null>(null)
+  if (academy !== seen) { setSeen(academy); if (!touched && !pendingFile) setF(academyForm(academy)) }
   if (!academy) return null
-  const toggle = (k: 'training_days' | 'age_groups', v: string) => setF(s => ({ ...s, [k]: s[k].includes(v) ? s[k].filter(x => x !== v) : [...s[k], v] }))
+  const edit = (p: Partial<typeof f>) => { setF(s => ({ ...s, ...p })); setTouched(true) }
+  const toggle = (k: 'training_days' | 'age_groups', v: string) => edit({ [k]: f[k].includes(v) ? f[k].filter(x => x !== v) : [...f[k], v] })
   async function save() {
     setBusy(true); setMsg(null)
     try {
@@ -792,8 +809,8 @@ function AcademyPanel() {
       if (pendingFile) photo_path = await uploadPhoto(academy!.id, pendingFile, 'academy', academy!.id)
       const { error } = await supabase.rpc('coach_save_academy', { p: { ...f, photo_path } })
       if (error) throw error
-      setPendingFile(null); await reload(); setMsg({ tone: 'good', text: t('done') })
-    } catch (e) { setMsg({ tone: 'bad', text: (e as Error).message }) }
+      setPendingFile(null); setTouched(false); await reload(); setMsg({ tone: 'good', text: t('done') })
+    } catch (e) { setMsg({ tone: 'bad', text: serr(e) }) }
     setBusy(false)
   }
   return (
@@ -807,21 +824,21 @@ function AcademyPanel() {
         <div className="mt-2 flex items-center gap-1.5 text-sm text-muted"><MapPin size={14} /> {academy.name}{academy.district ? ` · ${academy.district}` : ''}{academy.region ? ` · ${academy.region}` : ''}</div>
         <div className="mt-4 space-y-4">
           <PhotoPicker round={false} url={localPhoto ?? photoUrl(f.photo_path || null)} label={t('teamPhoto')} busy={busy}
-            onFile={file => { setPendingFile(file); setLocalPhoto(URL.createObjectURL(file)) }} onClear={() => { setPendingFile(null); setLocalPhoto(null); setF({ ...f, photo_path: '' }) }} />
-          <Field label={t('venue')}><Input value={f.venue} onChange={e => setF({ ...f, venue: e.target.value })} disabled={preview} /></Field>
+            onFile={file => { setPendingFile(file); setLocalPhoto(URL.createObjectURL(file)) }} onClear={() => { setPendingFile(null); setLocalPhoto(null); edit({ photo_path: '' }) }} />
+          <Field label={t('venue')}><Input value={f.venue} onChange={e => edit({ venue: e.target.value })} disabled={preview} /></Field>
           <div>
             <div className="mb-1.5 text-[13px] font-semibold">{t('trainingDays')}</div>
             <div className="flex flex-wrap gap-1.5">{DAYS.map(([k, l]) => <button key={k} type="button" disabled={preview} onClick={() => toggle('training_days', k)} aria-pressed={f.training_days.includes(k)} className={cx('h-9 w-12 rounded-md border text-sm font-semibold', f.training_days.includes(k) ? 'border-ink bg-ink text-neon' : 'border-line-2 bg-card text-muted hover:text-text')}>{t(l)}</button>)}</div>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <Field label={t('trainingTime')}><Input value={f.training_time} onChange={e => setF({ ...f, training_time: e.target.value })} placeholder="16:00" disabled={preview} /></Field>
-            <Field label={t('playersCount')}><Input inputMode="numeric" value={f.players_count} onChange={e => setF({ ...f, players_count: e.target.value.replace(/\D/g, '') })} disabled={preview} /></Field>
+            <Field label={t('trainingTime')}><Input value={f.training_time} onChange={e => edit({ training_time: e.target.value })} placeholder="16:00" disabled={preview} /></Field>
+            <Field label={t('playersCount')}><Input inputMode="numeric" value={f.players_count} onChange={e => edit({ players_count: e.target.value.replace(/\D/g, '') })} disabled={preview} /></Field>
           </div>
           <div>
             <div className="mb-1.5 text-[13px] font-semibold">{t('ageGroupsLabel')}</div>
             <div className="flex flex-wrap gap-1.5">{(groups.length ? groups.map(g => g.code) : ['U11', 'U13', 'U15', 'U17']).map(g => <button key={g} type="button" disabled={preview} onClick={() => toggle('age_groups', g)} aria-pressed={f.age_groups.includes(g)} className={cx('h-9 rounded-md border px-3 text-sm font-semibold', f.age_groups.includes(g) ? 'border-ink bg-ink text-neon' : 'border-line-2 bg-card text-muted hover:text-text')}>{g}</button>)}</div>
           </div>
-          <Field label={t('contactPhone')}><Input type="tel" value={f.contact_phone} onChange={e => setF({ ...f, contact_phone: e.target.value })} placeholder="07…" disabled={preview} /></Field>
+          <Field label={t('contactPhone')}><Input type="tel" value={f.contact_phone} onChange={e => edit({ contact_phone: e.target.value })} placeholder="07…" disabled={preview} /></Field>
           {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
         </div>
       </Card>

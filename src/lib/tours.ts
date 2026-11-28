@@ -145,6 +145,7 @@ export const STAFF_TOURS: TourMap = {
     { target: 'sync-status', title: 'Connection', body: 'Whether Tony Next is connected to the SharePoint Talent folder, and when it last read it.' },
     { target: 'page-actions', title: 'Sync now', body: '"Sync now" reads only what changed since the last run. "Full scan" reads the whole folder again and removes what no longer exists.' },
     { target: 'sync-content', title: 'Content inside the files', body: 'Every run also reads the workbooks that changed (squads, presence, tests, match stats, evaluations, finance, weekly reports) and links plans, reports, photos and documents. "Reconcile content now" reads everything that is still pending; "Re-read all workbooks" starts from scratch.' },
+    { target: 'sync-names', title: 'Names that fit more than one player', body: 'When a file writes a player by a first name or nickname that fits several players, it waits here. Pick the player it is, or say it is a different player; the choice is remembered.' },
     { target: 'sync-runs', title: 'History', body: 'Every run with what changed, or the reason it failed.' },
   ],
   users: [

@@ -3,12 +3,14 @@
 // talent_files index up to date: new, changed, renamed, moved and deleted files and folders.
 // Then it links files to rows (training plans, match reports, individual reports, photos, documents) and reads
 // every workbook that changed (squads, presence, speed tests, weight and height, match stats, evaluations,
-// finance ledgers, weekly staff reports) so that the screens always mirror the files.
+// finance ledgers, weekly staff reports) and the header of every match report (score, half time, venue, kick-off)
+// so that the screens always mirror the files.
 // Who may run it: an active owner/admin from the Sync Center, or the scheduled job (pg_cron, every 15 minutes).
 // Secrets: MS_CLIENT_SECRET (set by the owner in Supabase). The tenant and app ids below are not secret.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import * as XLSX from 'npm:xlsx@0.18.5'
-import { parseWorkbook } from './parsers.ts'
+import { extractText, getDocumentProxy } from 'npm:unpdf@2.2.3'
+import { parseMatchReport, parseWorkbook } from './parsers.ts'
 
 const TENANT = Deno.env.get('MS_TENANT_ID') ?? 'c2ab5425-6dfd-4dd6-9d7d-cfa8e69b01da'
 const CLIENT = Deno.env.get('MS_CLIENT_ID') ?? '4fa18b48-035a-4371-8243-628d55e5436e'
@@ -21,6 +23,7 @@ const cors = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
+const pdfText = async (bytes: Uint8Array) => (await extractText(await getDocumentProxy(bytes), { mergePages: true })).text
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
 async function appToken(secret: string) {
@@ -80,6 +83,7 @@ Deno.serve(async req => {
       const r = await fetch(`${GRAPH}/drives/${state.drive_id}/items/${f.item_id}/content`, { headers: { authorization: `Bearer ${tok.access_token}` } })
       if (!r.ok) return json({ error: `download ${r.status}` }, 502)
       const bytes = new Uint8Array(await r.arrayBuffer())
+      if (/\.pdf$/i.test(f.path)) { const text = await pdfText(bytes); return json({ ok: true, path: f.path, text: text.slice(0, body.chars ?? 1500), parsed: parseMatchReport(text) }) }
       if (body.parse) { // what the parser makes of it, without applying
         const { data: kind } = await db.rpc('talent_content_kind', { p_path: f.path, p_ext: f.path.split('.').pop()?.toLowerCase() })
         const parsed = parseWorkbook(String(body.parse === true ? kind : body.parse), bytes, f.path)
@@ -172,19 +176,25 @@ Deno.serve(async req => {
     // 5. content: workbooks that changed since they were last read (squads, presence, tests, stats, evaluations, finance, weekly reports)
     // a worker has two seconds of CPU per call and reading one workbook takes most of it: one workbook per call,
     // committed on its own; the Sync Center (and the schedule) call again while work is pending
+    // a match report (a small PDF) costs a tenth of a workbook: several of them fit in one call
     const budgetMs = 15_000
-    const limit = 1
+    const limit = 8
     const started = Date.now()
     const content = { read: 0, failed: 0, rows: 0, pending: 0, files: [] as { path: string; rows?: number; error?: string; notes?: string[] }[] }
     const { data: pending, error: pendErr } = await db.rpc('talent_content_pending', { p_project: projectId, p_limit: limit })
     if (pendErr) throw new Error(`pending: ${pendErr.message}`)
     const queue = (pending ?? []) as { id: string; item_id: string; path: string; kind: string }[]
+    let weight = 0
     for (const f of queue) {
       if (Date.now() - started > budgetMs) break
+      const cost = f.kind === 'matchreport' ? 1 : 8
+      if (weight && weight + cost > 8) break
+      weight += cost
       try {
         const r = await fetch(`${GRAPH}/drives/${driveId}/items/${f.item_id}/content`, { headers: { authorization: `Bearer ${tok.access_token}` } })
         if (!r.ok) throw new Error(`download ${r.status}`)
-        const parsed = parseWorkbook(f.kind, new Uint8Array(await r.arrayBuffer()), f.path)
+        const bytes = new Uint8Array(await r.arrayBuffer())
+        const parsed = f.kind === 'matchreport' ? parseMatchReport(await pdfText(bytes)) : parseWorkbook(f.kind, bytes, f.path)
         const { data: n, error } = await db.rpc('talent_apply', { p_file: f.id, p_kind: f.kind, p: parsed.payload })
         if (error) throw new Error(error.message)
         content.read++; content.rows += Number(n ?? 0)

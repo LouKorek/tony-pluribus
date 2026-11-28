@@ -3,11 +3,15 @@ import { SUPABASE_KEY, SUPABASE_URL, supabase, type AgeGroup } from '../../lib/s
 import { queueUpload, subscribeSync, syncState } from '../../lib/offline'
 import { useAuth } from '../../lib/auth'
 import { useNotifications, type Notif } from '../../lib/notifications'
+import { useLatest } from '../../lib/latest'
+import { today } from './day'
 import type { Decision, PStatus, Stage } from '../../lib/scouting'
 
 export interface JourneyItem {
   id: string; camp_id: string; camp: string; stage: Stage; starts_on: string | null; ends_on: string | null; venue: string | null
   rsvp_deadline: string | null; status: PStatus; decision: Decision | null; message: string | null; absence_reason: string | null; note: string | null
+  /** written while offline, not sent yet */
+  pending?: boolean
 }
 export interface LogItem { id: string; at: string; kind: 'note' | 'match' | 'absent' | 'measure' | 'status' | 'injury'; text: string | null; pending?: boolean }
 export type SquadStatus = 'active' | 'left' | 'unavailable'
@@ -54,7 +58,7 @@ export interface PointEvent { id: string; at: string; rule: string; points: numb
 export interface BoardRow { academy_id: string; name: string; district: string | null; region: string | null; points: number; rank: number; mine: boolean }
 export interface Review { id: string; at: string; reliability: number | null; player_quality: number | null; engagement: number | null; cooperation: number | null; comment: string | null }
 export interface Progress {
-  points: number; season_points: number; level: Level; levels: { code: string; label: string; label_rw?: string | null; min_points: number }[]
+  points: number; season_points: number; level: Level | null; levels: { code: string; label: string; label_rw?: string | null; min_points: number }[]
   badges: BadgeInfo[]; rules: Rule[]; history: PointEvent[]
   rank: { district: string | null; province: string | null; national: string | null }; province_board: BoardRow[]; reviews: Review[]
 }
@@ -100,7 +104,9 @@ export function CoachDataProvider({ children, previewAcademy }: { children: Reac
     return Object.fromEntries(paths.filter(p => photoCache.current[p]).map(p => [p, photoCache.current[p].url]))
   }, [])
 
+  const latest = useLatest()
   const reload = useCallback(async () => {
+    const live = latest()
     const args = previewAcademy ? { p_academy: previewAcademy } : {}
     const [sq, ca, sc, se, st, ac, gr, pg, ma] = await Promise.all([
       supabase.rpc('coach_squad', args),
@@ -118,12 +124,13 @@ export function CoachDataProvider({ children, previewAcademy }: { children: Reac
     const academy = (ac.data as MyAcademy) ?? null
     const paths = [...squad.map(p => p.photo_path), academy?.photo_path].filter((p): p is string => !!p)
     const photos = paths.length ? await signAll(paths) : {}
+    if (!live()) return
     setState({
       loading: false, error: err ? err.message : null,
       squad, camps: (ca.data as OpenCamp[]) ?? [], schedule: (sc.data as ScheduleCamp[]) ?? [], sessions: (se.data as Session[]) ?? [], matches: (ma.data as Match[]) ?? [],
       standing: (st.data as Standing) ?? null, academy, groups: (gr.data as AgeGroup[]) ?? [], photos, progress: (pg.data as Progress) ?? null,
     })
-  }, [scoutingSeason, previewAcademy, signAll])
+  }, [scoutingSeason, previewAcademy, signAll, latest])
 
   useEffect(() => { reload() }, [reload, profile?.academy_id])
   // once queued changes went out, read everything again from the server
@@ -161,9 +168,9 @@ export const pendingInvites = (squad: SquadPlayer[]) =>
 
 /** Answers the coach may still change: invitations to a final that has not started yet. */
 export const openInvites = (squad: SquadPlayer[]) => {
-  const today = new Date().toISOString().slice(0, 10)
+  const d = today()
   return squad.flatMap(p => p.journey
-    .filter(j => j.stage !== 'district' && ['invited', 'confirmed', 'declined'].includes(j.status) && (!j.starts_on || j.starts_on >= today))
+    .filter(j => j.stage !== 'district' && ['invited', 'confirmed', 'declined'].includes(j.status) && (!j.starts_on || j.starts_on >= d))
     .map(j => ({ player: p, item: j })))
 }
 

@@ -5,6 +5,7 @@ import { useAuth } from '../../lib/auth'
 import { TeamBar, POS_LABEL, GRADE_LABEL, pname, useRoster, useTeamSeason, useTeams, useFileLinks, type TeamPlayer } from '../../lib/teams'
 import { Alert, Badge, Button, Card, Empty, Field, Modal, PageHeader, SearchInput, Select, Spinner, Stat, cx, useDebounced } from '../../components/ui'
 import { PlayerDrawer } from '../scouting/Players'
+import { useLatest } from '../../lib/latest'
 
 interface Summary { player_id: string; sessions: number; attended: number; minutes: number; matches: number; goals: number; assists: number; yellow: number; red: number
   sprint_10m: number | null; sprint_20m: number | null; weight_kg: number | null; height_cm: number | null; grade: string | null }
@@ -21,12 +22,18 @@ export default function SquadsPage() {
   const [q, setQ] = useState('')
   const canEdit = can('squads', 2) && inTeam(team?.id)
   const photos = useFileLinks(roster?.map(r => r.player.photo_file_id) ?? [])
+  const latest = useLatest()
 
   useEffect(() => {
     if (!team) return
+    const live = latest()
     setSum({})
-    supabase.rpc('team_summary', { p_team: team.id }).then(({ data }) => setSum(Object.fromEntries(((data as Summary[]) ?? []).map(s => [s.player_id, s]))))
-  }, [team, roster])
+    const load = async () => {
+      const { data } = await supabase.rpc('team_summary', { p_team: team.id })
+      if (live()) setSum(Object.fromEntries(((data as Summary[]) ?? []).map(s => [s.player_id, s])))
+    }
+    load()
+  }, [team, roster, latest])
 
   const list = useMemo(() => (roster ?? []).filter(r => !q || pname(r.player).toLowerCase().includes(q.toLowerCase())), [roster, q])
   const active = (roster ?? []).filter(r => r.status !== 'left')
@@ -98,7 +105,7 @@ export default function SquadsPage() {
       </>)}
 
       {open && <PlayerDrawer playerId={open} onClose={() => setOpen(null)} onSaved={reload} onOpenOther={setOpen} />}
-      {adding && team && <AddPlayersModal teamId={team.id} existing={(roster ?? []).map(r => r.player_id)} onClose={() => setAdding(false)} onDone={() => { setAdding(false); reload() }} />}
+      {adding && team && <AddPlayersModal teamId={team.id} existing={(roster ?? []).map(r => r.player_id)} onClose={() => { setAdding(false); reload() }} onDone={() => { setAdding(false); reload() }} />}
       {editing && <EditMemberModal member={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); reload() }} />}
     </div>
   )
@@ -131,9 +138,11 @@ function AddPlayersModal({ teamId, existing, onClose, onDone }: { teamId: string
   async function save() {
     setBusy(true); setErr(null)
     const { error } = await supabase.from('team_players').insert(Object.values(picked).map(p => ({ team_id: teamId, player_id: p.id, position: p.pos || null, joined_on: new Date().toISOString().slice(0, 10) })))
-    if (!error) await supabase.from('players').update({ pool_status: 'tony_squad' }).in('id', Object.keys(picked))
+    const ids = Object.keys(picked)
+    const pool = error ? null : await supabase.from('players').update({ pool_status: 'tony_squad' }).in('id', ids).select('id')
     setBusy(false)
     if (error) return setErr(errMsg(error))
+    if (pool && (pool.error || (pool.data ?? []).length < ids.length)) return setErr(`The players were added to the squad, but their pool status could not be set to Tony squad${pool.error ? `: ${errMsg(pool.error)}` : ' (your account may not change players).'}`)
     onDone()
   }
   return (

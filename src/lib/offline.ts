@@ -7,6 +7,8 @@ export interface OutboxRow {
   id: string; at: number; kind: 'request' | 'upload'; label: string
   method: string; url: string; headers: Record<string, string>; body: string | Blob | null
   tries: number; error: string | null
+  /** who made the change: it is only ever sent with that user's session */
+  user?: string | null
 }
 
 class TonyDb extends Dexie {
@@ -28,8 +30,18 @@ const emit = () => listeners.forEach(f => f({ ...state }))
 export function subscribeSync(f: (s: SyncState) => void) { listeners.add(f); f({ ...state }); return () => { listeners.delete(f) } }
 export const syncState = () => ({ ...state })
 
+// the signed-in user (set by auth.tsx); undefined owner = a row from before rows had one
+let me: string | null = null
+const mine = (r: OutboxRow) => !!me && (r.user === me || r.user === undefined)
+/** The user whose changes this device sends now; their changes wait in the outbox across sign-outs and expired sessions. */
+export function setOutboxUser(id: string | null) {
+  me = id
+  recount()
+  if (id) flush()
+}
+
 async function recount() {
-  const rows = await db.outbox.toArray()
+  const rows = (await db.outbox.toArray()).filter(mine)
   state.pending = rows.filter(r => !r.error && r.label).length
   state.failed = rows.filter(r => !!r.error && r.label).length
   emit()
@@ -38,6 +50,11 @@ async function recount() {
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => { state.online = true; emit(); flush() })
   window.addEventListener('offline', () => { state.online = false; emit() })
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !navigator.onLine) return
+    if (!state.online) { state.online = true; emit() }
+    flush()
+  })
   recount()
   // trim the read cache now and then
   window.setTimeout(() => db.cache.where('at').below(Date.now() - 30 * 86400000).delete().catch(() => {}), 15000)
@@ -46,12 +63,15 @@ if (typeof window !== 'undefined') {
 /* ───────────── which requests are what ───────────── */
 
 const WRITE_RPC = /^(coach_(save|remove|log|delete|submit|rsvp|withdraw|answer)_?|tour_seen$|track$|touch_last_seen$|admin_|staff_|set_|mark_|reset_|accept_|merge_|notify)/
+// changes that only make sense now: never served from the saved copy, never queued
+const LIVE_RPC = /^(switch_project|talent_content_reset)$/
 const isRpc = (path: string) => path.includes('/rest/v1/rpc/')
 const rpcName = (path: string) => path.split('/rest/v1/rpc/')[1]?.split('?')[0] ?? ''
+const isLive = (method: string, path: string) => method === 'POST' && isRpc(path) && LIVE_RPC.test(rpcName(path))
 const isRead = (method: string, path: string) =>
-  method === 'GET' || method === 'HEAD' || (method === 'POST' && isRpc(path) && !WRITE_RPC.test(rpcName(path)))
+  method === 'GET' || method === 'HEAD' || (method === 'POST' && isRpc(path) && !WRITE_RPC.test(rpcName(path)) && !isLive(method, path))
 const isWrite = (method: string, path: string) =>
-  path.includes('/rest/v1/') && (['PATCH', 'DELETE', 'PUT'].includes(method) || (method === 'POST' && (!isRpc(path) || WRITE_RPC.test(rpcName(path)))))
+  path.includes('/rest/v1/') && !isLive(method, path) && (['PATCH', 'DELETE', 'PUT'].includes(method) || (method === 'POST' && (!isRpc(path) || WRITE_RPC.test(rpcName(path)))))
 
 const headersOf = (h: HeadersInit | undefined): Record<string, string> => {
   const out: Record<string, string> = {}
@@ -98,7 +118,7 @@ function labelFor(method: string, path: string, body: string | null): string {
 export const OUTBOX_EN: Record<string, string> = {
   player: 'Player: {a}', session: 'Training session {a}', match: 'Match {a}', academy: 'Academy profile', staff: 'Staff member', staffRemoved: 'Staff member removed',
   equipment: 'Equipment count', note: 'Player note', noteRemoved: 'Player note removed', submit: 'Players submitted to a camp', rsvp: 'Invitation answer', booking: 'Camp day answer',
-  playerRemoved: 'Player removed', withdraw: 'Player withdrawn from a camp', sessionRemoved: 'Training session removed', matchRemoved: 'Match removed', rpc: '{a}', added: 'Added: {a}', removed: 'Removed: {a}', changed: 'Changed: {a}',
+  playerRemoved: 'Player removed', withdraw: 'Player withdrawn from a camp', sessionRemoved: 'Training session removed', matchRemoved: 'Match removed', rpc: 'Other change: {a}', added: 'Added: {a}', removed: 'Removed: {a}', changed: 'Changed: {a}',
   'upload.player': 'Player photo', 'upload.academy': 'Academy photo',
 }
 /** The text of an outbox row from its code, with the given dictionary (falls back to English). */
@@ -123,7 +143,7 @@ export async function offlineFetch(input: RequestInfo | URL, init: RequestInit =
     const h = new Headers(init.headers); h.set('x-mutation-id', mid)
     const queue = async () => {
       const label = labelFor(method, path, bodyStr)
-      await db.outbox.put({ id: mid, at: Date.now(), kind: 'request', label, method, url, headers: { ...headers, 'x-mutation-id': mid }, body: bodyStr, tries: 0, error: null })
+      await db.outbox.put({ id: mid, at: Date.now(), kind: 'request', label, method, url, headers: { ...headers, 'x-mutation-id': mid }, body: bodyStr, tries: 0, error: null, user: me })
       if (label) await patchCache(method, path, bodyStr, mid)
       await recount()
       // the caller sees success; the data it reads next comes from the patched cache
@@ -156,7 +176,7 @@ export async function offlineFetch(input: RequestInfo | URL, init: RequestInit =
       if (res.ok) {
         const copy = res.clone()
         copy.text().then(body => db.cache.put({ key, url, status: res.status, headers: { 'content-type': res.headers.get('content-type') ?? 'application/json', 'content-range': res.headers.get('content-range') ?? '' }, body, at: Date.now() })).catch(() => {})
-        if (!state.online) { state.online = true; emit() }
+        if (!state.online) { state.online = true; emit(); flush() }
         if (state.fromCache) { state.fromCache = false; emit() }
       }
       return res
@@ -255,17 +275,53 @@ async function patchCache(method: string, path: string, body: string | null, mid
     } else if (n === 'coach_answer_booking') {
       const st = args.p_action === 'confirm' ? 'confirmed' : args.p_action === 'decline' ? 'declined' : 'change_requested'
       await rewrite(r => r.url.includes('/rpc/coach_schedule'), j => { walk(j, o => { if (o.id === args.p_booking && 'status' in o) Object.assign(o, { status: st, coach_note: args.p_note ?? o.coach_note, pending: true }) }); return j })
+    } else if (n === 'coach_submit') {
+      const ids: string[] = Array.isArray(args.p_players) ? args.p_players : []
+      const found: { camp?: { [k: string]: Json } } = {}
+      await rewrite(r => r.url.includes('/rpc/coach_camps'), j => { walk(j, o => { if (o.id === args.p_camp) found.camp = o }); return undefined })
+      const c = found.camp
+      let added = 0
+      await rewrite(r => r.url.includes('/rpc/coach_squad'), j => {
+        walk(j, o => {
+          if (typeof o.id !== 'string' || !ids.includes(o.id) || !Array.isArray(o.journey) || o.journey.some(x => isObj(x) && x.camp_id === args.p_camp)) return
+          o.journey.push({ id: `${mid}:${o.id}`, camp_id: args.p_camp, camp: c?.name ?? '', stage: 'district', starts_on: c?.starts_on ?? null, ends_on: c?.ends_on ?? null, venue: c?.venue ?? null,
+            rsvp_deadline: null, status: 'submitted', decision: null, message: null, absence_reason: null, note: args.p_note ?? null, pending: true })
+          added++
+        })
+        return j
+      })
+      if (added) await bumpCamp(args.p_camp, added)
+    } else if (n === 'coach_withdraw') {
+      const gone: { camp?: Json } = {}
+      await rewrite(r => r.url.includes('/rpc/coach_squad'), j => {
+        walk(j, o => {
+          if (!Array.isArray(o.journey)) return
+          const k = o.journey.findIndex(x => isObj(x) && x.id === args.p_participant)
+          if (k < 0) return
+          const x = o.journey[k]
+          gone.camp = isObj(x) ? x.camp_id : null
+          o.journey.splice(k, 1)
+        })
+        return j
+      })
+      if (typeof gone.camp === 'string') await bumpCamp(gone.camp, -1)
     } else if (n === 'coach_rsvp') {
       await rewrite(r => r.url.includes('/rpc/coach_squad'), j => { walk(j, o => { if (o.id === args.p_participant && 'status' in o) Object.assign(o, { status: args.p_attend ? 'confirmed' : 'declined', absence_reason: args.p_reason ?? null, pending: true }) }); return j })
     }
   }
 }
 
+/** A camp's count of the academy's players, in the open camps and in the schedule. */
+async function bumpCamp(camp: string, by: number) {
+  await rewrite(r => r.url.includes('/rpc/coach_camps'), j => { walk(j, o => { if (o.id === camp && 'submitted' in o) o.submitted = Math.max(0, Number(o.submitted ?? 0) + by) }); return j })
+  await rewrite(r => r.url.includes('/rpc/coach_schedule'), j => { walk(j, o => { if (o.id === camp && 'my_players' in o) o.my_players = Math.max(0, Number(o.my_players ?? 0) + by) }); return j })
+}
+
 /* ───────────── photos taken offline ───────────── */
 
 export async function queueUpload(url: string, blob: Blob, contentType: string, label: string, headers: Record<string, string>) {
   const id = uuid()
-  await db.outbox.put({ id, at: Date.now(), kind: 'upload', label, method: 'POST', url, headers: { ...headers, 'content-type': contentType, 'x-upsert': 'true' }, body: blob, tries: 0, error: null })
+  await db.outbox.put({ id, at: Date.now(), kind: 'upload', label, method: 'POST', url, headers: { ...headers, 'content-type': contentType, 'x-upsert': 'true' }, body: blob, tries: 0, error: null, user: me })
   await recount()
   return id
 }
@@ -281,25 +337,29 @@ let flushing: Promise<void> | null = null
 export function flush(): Promise<void> {
   if (flushing) return flushing
   flushing = (async () => {
-    const rows = (await db.outbox.orderBy('at').toArray()).filter(r => !r.error)
-    if (!rows.length || !state.online) return
+    const rows = (await db.outbox.orderBy('at').toArray()).filter(mine)
+    if (!rows.some(r => !r.error) || !state.online) return
     state.syncing = true; emit()
     let sent = 0
+    // in order; a change that failed holds back the ones after it (they may depend on it) until it is retried or discarded
     for (const r of rows) {
+      if (r.error) break
       const t = await token()
+      if (!t) break
       const h = new Headers(r.headers)
-      if (t) h.set('authorization', `Bearer ${t}`)
+      h.set('authorization', `Bearer ${t}`)
       try {
         const res = await fetch(r.url, { method: r.method, headers: h, body: r.body })
-        if (res.ok || (res.status === 409 && (await res.clone().text()).includes('already applied'))) { await db.outbox.delete(r.id); sent++ }
-        else {
-          let msg = `${res.status}`
-          try { const j = await res.json(); msg = j.message || j.error || msg } catch { /* no body */ }
-          if (!r.label) await db.outbox.delete(r.id); else await db.outbox.update(r.id, { tries: r.tries + 1, error: msg })
-        }
+        if (res.ok || (res.status === 409 && (await res.clone().text()).includes('already applied'))) { await db.outbox.delete(r.id); sent++; continue }
+        let msg = `${res.status}`
+        try { const j = await res.json(); msg = j.message || j.error || msg } catch { /* no body */ }
+        if (!r.label) { await db.outbox.delete(r.id); continue }
+        await db.outbox.update(r.id, { tries: r.tries + 1, error: msg, user: r.user ?? me })
+        break
       } catch (e) {
         if (isNetworkError(e)) { state.online = false; break }
-        await db.outbox.update(r.id, { tries: r.tries + 1, error: (e as Error).message })
+        await db.outbox.update(r.id, { tries: r.tries + 1, error: (e as Error).message, user: r.user ?? me })
+        break
       }
     }
     state.syncing = false; state.lastSync = Date.now()
@@ -309,8 +369,8 @@ export function flush(): Promise<void> {
   return flushing
 }
 
-export const outboxList = () => db.outbox.orderBy('at').toArray()
-export async function discardOutbox(id: string) { await db.outbox.delete(id); await recount() }
+export const outboxList = async () => (await db.outbox.orderBy('at').toArray()).filter(mine)
+export async function discardOutbox(id: string) { await db.outbox.delete(id); await recount(); return flush() }
 export async function retryOutbox(id: string) { await db.outbox.update(id, { error: null }); await recount(); return flush() }
 export const clearCache = () => db.cache.clear()
 export const clearOutbox = async () => { await db.outbox.clear(); await recount() }

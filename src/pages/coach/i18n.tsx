@@ -338,6 +338,39 @@ const S = {
   loading: ['Loading…', 'Birimo gutangira…'],
   pointsOne: ['point', 'inota'],
   pointsMany: ['points', 'amanota'],
+  minutesShort: ['min', 'imin.'],
+  coachWord: ['coach', 'mutoza'],
+  signOutPending: ['{n} changes are not sent yet. They stay on this phone and go out when you sign in again. Sign out anyway?', 'Ufite impinduka {n} zitaroherezwa. Zizaguma kuri iyi telefoni, zoherezwe nusubira kwinjira. Urashaka gusohoka?'],
+  errGeneric: ['Something went wrong, try again', 'Habaye ikibazo, ongera ugerageze'],
+  errNotInSquad: ['A player is not in your squad', 'Umwe mu bakinnyi ntari mu ikipe yawe'],
+  errBookingNotFound: ['This camp day was not found', "Uyu munsi w'ikambi ntiwabonetse"],
+  errMatchKind: ['Choose the kind of match', "Hitamo ubwoko bw'umukino"],
+  errStaffRole: ['Choose the role', 'Hitamo inshingano'],
+  errStaffFields: ['Coaches cannot change the fields Tony staff manage', 'Abatoza ntibashobora guhindura ibyo abakozi ba Tony bacunga'],
+  errBirthYear: ['Enter a valid birth year', "Andika umwaka w'amavuko nyawo"],
+  errMatchDay: ['Enter the day of the match (today or earlier)', "Andika umunsi w'umukino (uyu munsi cyangwa mbere yaho)"],
+  errSessionDay: ['Enter the day of the session (today or earlier)', "Andika umunsi w'umwitozo (uyu munsi cyangwa mbere yaho)"],
+  errNames: ['First and last name are required', "Izina bwite n'izina ry'umuryango birakenewe"],
+  errGiveName: ['Give the name', 'Andika izina'],
+  errMatchNotFound: ['This match was not found', 'Uyu mukino ntiwabonetse'],
+  errMatchTooOld: ['Matches can be logged up to 90 days back', 'Imikino yandikwa kugeza ku minsi 90 ishize'],
+  errNotFound: ['Not found', 'Ntibyabonetse'],
+  errNotAllowed: ['Not allowed', 'Ntibyemewe'],
+  errCoachOnly: ['Only an approved academy coach can do this', "Umutoza w'ishuri wemejwe ni we wenyine ushobora kubikora"],
+  errPlayerNotFound: ['This player is not in your squad', 'Uyu mukinnyi ntari mu ikipe yawe'],
+  errReasonPlayer: ['Please say why the player cannot come.', 'Nyamuneka vuga impamvu umukinnyi atazaza.'],
+  errReason: ['Please give the reason', 'Nyamuneka tanga impamvu'],
+  errSessionNotFound: ['This session was not found', 'Uyu mwitozo ntiwabonetse'],
+  errSessionTooOld: ['Sessions can be logged up to 60 days back', 'Imyitozo yandikwa kugeza ku minsi 60 ishize'],
+  errChangeNote: ['Tell the staff what should change', 'Bwira abakozi ba Tony icyo ushaka ko gihinduka'],
+  errCampClosed: ['This camp is not open for submissions', 'Iyi kambi ntifunguye kohereza abakinnyi'],
+  errInviteClosed: ['This invitation cannot be answered any more', 'Ubu butumire ntibugishobora gusubizwa'],
+  errStaysOnRecord: ['This player has already been to a Tony camp and stays on record. Ask Tony staff if he left your academy.', "Uyu mukinnyi yamaze kujya mu ikambi ya Tony, aguma mu nyandiko. Baza abakozi ba Tony niba yavuye mu ishuri ryawe."],
+  errTonyRecord: ['This player has a record at Tony and stays on file. Ask Tony staff if he left your academy.', "Uyu mukinnyi afite inyandiko kwa Tony, aguma mu nyandiko. Baza abakozi ba Tony niba yavuye mu ishuri ryawe."],
+  errAlreadyInSquad: ['This player is already in your squad', 'Uyu mukinnyi asanzwe ari mu ikipe yawe'],
+  errCannotWithdraw: ['This player can no longer be withdrawn', 'Uyu mukinnyi ntagishobora gukurwamo'],
+  errUnknownAction: ['Unknown action', 'Igikorwa kitazwi'],
+  errWriteFirst: ['Write something first', 'Banza wandike ikintu'],
 } as const
 
 export type Key = keyof typeof S
@@ -346,7 +379,7 @@ export type Key = keyof typeof S
 export const OUTBOX_RW: Record<string, string> = {
   player: 'Umukinnyi: {a}', session: 'Umwitozo {a}', match: 'Umukino {a}', academy: "Umwirondoro w'ishuri", staff: 'Umukozi', staffRemoved: 'Umukozi yakuwemo',
   equipment: "Ibaruramari ry'ibikoresho", note: "Inyandiko y'umukinnyi", noteRemoved: "Inyandiko y'umukinnyi yakuwemo", submit: 'Abakinnyi boherejwe mu ikambi', rsvp: "Igisubizo cy'ubutumire", booking: "Igisubizo cy'umunsi w'ikambi",
-  playerRemoved: 'Umukinnyi yakuwemo', withdraw: 'Umukinnyi yakuwe mu ikambi', sessionRemoved: 'Umwitozo wakuwemo', matchRemoved: 'Umukino wakuwemo', rpc: '{a}', added: 'Byongewemo: {a}', removed: 'Byakuwemo: {a}', changed: 'Byahinduwe: {a}',
+  playerRemoved: 'Umukinnyi yakuwemo', withdraw: 'Umukinnyi yakuwe mu ikambi', sessionRemoved: 'Umwitozo wakuwemo', matchRemoved: 'Umukino wakuwemo', rpc: 'Indi mpinduka', added: 'Byongewemo: {a}', removed: 'Byakuwemo: {a}', changed: 'Byahinduwe: {a}',
   'upload.player': "Ifoto y'umukinnyi", 'upload.academy': "Ifoto y'ishuri",
 }
 /** 'en', 'rw', or any code the project configures; unknown codes fall back to English plus the project's own strings. */
@@ -434,6 +467,29 @@ export function useFmt() {
 }
 /** Every portal string with its English and Kinyarwanda base text, for the Settings editor. */
 export const BASE_STRINGS = S
+
+// The exception texts of the coach_* functions (supabase/migrations) and the portal string that says the same.
+const SERVER_ERRORS: Record<string, Key> = {
+  'A player is not in your squad': 'errNotInSquad', 'Booking not found': 'errBookingNotFound', 'Choose the kind of match': 'errMatchKind', 'Choose the role': 'errStaffRole',
+  'Coaches cannot change staff-managed fields': 'errStaffFields', 'Enter a valid birth year': 'errBirthYear', 'Enter the day of the match (today or earlier)': 'errMatchDay',
+  'Enter the day of the session (today or earlier)': 'errSessionDay', 'First and last name are required': 'errNames', 'Give the name': 'errGiveName', 'Match not found': 'errMatchNotFound',
+  'Matches can be logged up to 90 days back': 'errMatchTooOld', 'Not found': 'errNotFound', 'Not allowed': 'errNotAllowed', 'Only an approved academy coach can do this': 'errCoachOnly',
+  'Player not found in your squad': 'errPlayerNotFound', 'Please give the reason the player cannot come': 'errReasonPlayer', 'Please give the reason': 'errReason',
+  'Session not found': 'errSessionNotFound', 'Sessions can be logged up to 60 days back': 'errSessionTooOld', 'Tell the staff what should change': 'errChangeNote',
+  'This camp is not open for submissions': 'errCampClosed', 'This invitation cannot be answered any more': 'errInviteClosed',
+  'This player has already been to a Tony camp and stays on record. Ask Tony staff if he left your academy.': 'errStaysOnRecord',
+  'This player has a record at Tony and stays on file. Ask Tony staff if he left your academy.': 'errTonyRecord',
+  'This player is already in your squad': 'errAlreadyInSquad', 'This submission can no longer be withdrawn': 'errCannotWithdraw', 'Unknown action': 'errUnknownAction', 'Write something first': 'errWriteFirst',
+}
+/** A server error in the portal's language; an unknown one as "Something went wrong" with the original text. */
+export function useServerError() {
+  const { t } = useT()
+  return (e: unknown) => {
+    const raw = (typeof e === 'string' ? e : (e as { message?: string } | null)?.message ?? '').trim()
+    const key = SERVER_ERRORS[raw]
+    return key ? t(key) : `${t('errGeneric')}${raw ? ` (${raw})` : ''}`
+  }
+}
 
 export function useT() {
   const c = useContext(Ctx)

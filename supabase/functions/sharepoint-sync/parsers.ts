@@ -425,6 +425,32 @@ export function parseWeekReport(wb: XLSX.WorkBook, path: string): Parsed {
   return { payload: { rows: out }, rows: out.length, notes }
 }
 
+// ───────── Match report (PDF) ─────────
+/** The header table of a match report: "GAME TONY U20 X Ntwari FA … HALF TIME 2-0 … DATE / HOUR 12.09.2026-09:00 FINAL SCORE 2-0" */
+export function parseMatchReport(text: string): Parsed {
+  const t = text.replace(/[‐-―−]/g, '-').replace(/\s+/g, ' ')
+  const notes: string[] = []
+  const pair = (label: RegExp) => { const m = new RegExp(label.source + '\\s*:?\\s*(\\d{1,2})\\s*[-:xX]\\s*(\\d{1,2})(?!\\d)', 'i').exec(t); return m ? [Number(m[1]), Number(m[2])] as [number, number] : null }
+  let final = pair(/FINAL\s*SCORE/), half = pair(/HALF\s*-?\s*TIME/)
+  // the two sides, to know which number is Tony's
+  const game = /\bGAME\s*:?\s*(.+?)\s+(?:FIXTURE|VENUE|HALF|DATE)\b/i.exec(t)?.[1] ?? ''
+  const sides = game.split(/\s+(?:x|vs\.?|v\.?|-)\s+/i).map(x => x.trim()).filter(Boolean)
+  const tonyFirst = sides.length < 2 || /\btony\b/i.test(sides[0]) || !/\btony\b/i.test(sides[1])
+  if (!tonyFirst) { if (final) final = [final[1], final[0]]; if (half) half = [half[1], half[0]] }
+  const when = /(\d{1,2})[./-](\d{1,2})[./-](\d{4})\s*-?\s*(?:(\d{1,2})\s*[:hH]\s*(\d{2})?)?/.exec(/DATE\s*\/?\s*HOUR\s*:?\s*(.{0,40})/i.exec(t)?.[1] ?? '')
+  const venue = /\bVENUE\s*:?\s*(.+?)\s+(?:HALF|DATE|FINAL|FIXTURE)\b/i.exec(t)?.[1]?.trim() || null
+  if (!final) notes.push('no final score in the report')
+  return {
+    payload: {
+      goals_for: final?.[0] ?? null, goals_against: final?.[1] ?? null, ht_for: half?.[0] ?? null, ht_against: half?.[1] ?? null,
+      tony_first: sides.length >= 2 ? tonyFirst : null, venue_name: venue && !/^n\/?a$/i.test(venue) ? venue.slice(0, 80) : null,
+      date: when ? `${when[3]}-${pad(Number(when[2]))}-${pad(Number(when[1]))}` : null,
+      kickoff: when?.[4] ? `${pad(Number(when[4]))}:${when[5] ?? '00'}` : null,
+    },
+    rows: final ? 1 : 0, notes,
+  }
+}
+
 export function parseWorkbook(kind: string, bytes: Uint8Array, path: string): Parsed {
   const wb = XLSX.read(bytes, { type: 'array', cellDates: true })
   switch (kind) {

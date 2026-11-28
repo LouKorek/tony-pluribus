@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { CalendarDays, Check, Clock, MapPin, Plus, Undo2, X } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, Textarea, cx } from '../../components/ui'
-import { STAGE_T, STATUS_T, useFmt, useT } from './i18n'
+import { STAGE_T, STATUS_T, useFmt, useServerError, useT } from './i18n'
+import { today } from './day'
 import { groupOf, openInvites, useCoach, type Booking, type JourneyItem, type OpenCamp, type ScheduleCamp, type SquadPlayer } from './data'
 import { JourneyBadge, ScreenTitle, Section, fmtTime, name } from './shared'
 
@@ -12,8 +13,6 @@ export function eligibleFor(c: { id: string; age_groups: string[] | null }, squa
     .map(p => ({ player: p, group: groupOf(p.birth_year, groups), already: p.journey.some(j => j.camp_id === c.id) }))
     .filter(e => !groups.length || (e.group && (!c.age_groups?.length || c.age_groups.includes(e.group))))
 }
-
-const today = () => new Date().toISOString().slice(0, 10)
 
 export default function ScheduleScreen() {
   const { t } = useT()
@@ -92,6 +91,7 @@ const statusTone: Record<Booking['status'], 'warn' | 'good' | 'info' | 'neutral'
 function BookingCard({ camp }: { camp: ScheduleCamp }) {
   const F = useFmt()
   const { t, pick } = useT()
+  const serr = useServerError()
   const { reload, preview } = useCoach()
   const b = camp.booking!
   const [mode, setMode] = useState<'view' | 'change' | 'decline'>('view')
@@ -104,7 +104,7 @@ function BookingCard({ camp }: { camp: ScheduleCamp }) {
     setBusy(true); setErr(null)
     const { error } = await supabase.rpc('coach_answer_booking', { p_booking: b.id, p_action: action, p_note: note || null, p_players_expected: expected ? +expected : null })
     setBusy(false)
-    if (error) return setErr(error.message)
+    if (error) return setErr(serr(error))
     setMode('view'); setNote(''); await reload()
   }
   return (
@@ -155,6 +155,7 @@ function BookingCard({ camp }: { camp: ScheduleCamp }) {
 function CampCard({ camp, onSubmit }: { camp: OpenCamp; onSubmit: () => void }) {
   const F = useFmt()
   const { t, pick } = useT()
+  const serr = useServerError()
   const { squad, reload, preview, schedule } = useCoach()
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -163,7 +164,7 @@ function CampCard({ camp, onSubmit }: { camp: OpenCamp; onSubmit: () => void }) 
   async function withdraw(id: string) {
     setBusy(id); setErr(null)
     const { error } = await supabase.rpc('coach_withdraw', { p_participant: id })
-    if (error) setErr(error.message)
+    if (error) setErr(serr(error))
     await reload(); setBusy(null)
   }
   return (
@@ -191,7 +192,7 @@ function CampCard({ camp, onSubmit }: { camp: OpenCamp; onSubmit: () => void }) 
             {mine.map(({ player, item }) => (
               <li key={item.id} className="flex items-center justify-between gap-2 text-sm">
                 <span className="truncate font-medium">{name(player)} <span className="text-muted">· {player.birth_year}</span></span>
-                {item.status === 'submitted' && !preview
+                {item.status === 'submitted' && !preview && !item.pending
                   ? <button disabled={busy === item.id} onClick={() => withdraw(item.id)} className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-semibold text-muted hover:bg-danger-soft hover:text-danger disabled:opacity-50"><Undo2 size={12} />{t('withdraw')}</button>
                   : <Badge>{pick(STATUS_T[item.status])}</Badge>}
               </li>
@@ -205,6 +206,7 @@ function CampCard({ camp, onSubmit }: { camp: OpenCamp; onSubmit: () => void }) 
 
 function SubmitModal({ camp, onClose }: { camp: OpenCamp; onClose: () => void }) {
   const { t } = useT()
+  const serr = useServerError()
   const { squad, groups, reload } = useCoach()
   const options = eligibleFor(camp, squad, groups)
   const [picked, setPicked] = useState<Set<string>>(new Set())
@@ -217,7 +219,7 @@ function SubmitModal({ camp, onClose }: { camp: OpenCamp; onClose: () => void })
     setBusy(true); setErr(null)
     const { error } = await supabase.rpc('coach_submit', { p_camp: camp.id, p_players: [...picked], p_note: note })
     setBusy(false)
-    if (error) { setErr(error.message); return }
+    if (error) { setErr(serr(error)); return }
     await reload(); onClose()
   }
   return (
@@ -250,6 +252,7 @@ function SubmitModal({ camp, onClose }: { camp: OpenCamp; onClose: () => void })
 function InviteCard({ player, item }: { player: SquadPlayer; item: JourneyItem }) {
   const F = useFmt()
   const { t, pick } = useT()
+  const serr = useServerError()
   const { reload, preview } = useCoach()
   const [mode, setMode] = useState<'view' | 'decline'>('view')
   const [editing, setEditing] = useState(item.status === 'invited')
@@ -261,7 +264,7 @@ function InviteCard({ player, item }: { player: SquadPlayer; item: JourneyItem }
     setBusy(true); setErr(null)
     const { error } = await supabase.rpc('coach_rsvp', { p_participant: item.id, p_attend: attend, p_reason: attend ? null : reason })
     setBusy(false)
-    if (error) { setErr(error.message); return }
+    if (error) { setErr(serr(error)); return }
     setMode('view'); setEditing(false); await reload()
   }
   return (

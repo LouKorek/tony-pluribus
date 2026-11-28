@@ -14,7 +14,7 @@ interface Row {
   players: number; sessions_30d: number; submitted: number; selected: number; points: number; season_points: number; level: string | null; review: number | null; reviews: number
 }
 interface Detail {
-  points: number; season_points: number; level: { code: string; label: string; min_points: number; next: { label: string; min_points: number } | null }
+  points: number; season_points: number; level: { code: string; label: string; min_points: number; next: { label: string; min_points: number } | null } | null
   badges: { code: string; label: string; earned_at: string }[]
   history: { id: string; at: string; rule: string; points: number; label: string; note: string | null; voided: boolean }[]
   activity: { at: string; kind: string }[]; visits_30d: number
@@ -163,7 +163,7 @@ function CoachDrawer({ row, canEdit, onClose, onChanged }: { row: Row; canEdit: 
       {!d ? <Spinner /> : (
         <div>
           <div className="grid grid-cols-4 gap-2">
-            <Stat accent label="Level" value={d.level.label} sub={`${d.points} ${pn.short}${d.level.next ? ` · ${d.level.next.min_points - d.points} to ${d.level.next.label}` : ''}`} />
+            <Stat accent label="Level" value={d.level?.label ?? '—'} sub={`${d.points} ${pn.short}${d.level?.next ? ` · ${d.level.next.min_points - d.points} to ${d.level.next.label}` : ''}`} />
             <Stat label="Season" value={d.season_points} sub={pn.many} />
             <Stat label="Visits 30d" value={d.visits_30d} sub={row.last_seen_at ? `last ${fmtWhen(row.last_seen_at)}` : 'never seen'} />
             <Stat label="Badges" value={d.badges.length} sub={d.badges.slice(-1)[0]?.label ?? '—'} />

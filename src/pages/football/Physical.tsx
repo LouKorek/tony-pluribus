@@ -4,6 +4,7 @@ import { supabase, errMsg } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { METRIC_LABEL, TeamBar, pname, useRoster, useTeamSeason, useTeams, type Measurement, type Metric } from '../../lib/teams'
 import { Alert, Button, Card, Empty, Field, Input, Modal, PageHeader, Segmented, Spinner, cx } from '../../components/ui'
+import { useLatest } from '../../lib/latest'
 
 const GROUPS: Record<string, { label: string; metrics: Metric[]; lowerIsBetter?: boolean }> = {
   speed: { label: 'Speed', metrics: ['sprint_10m', 'sprint_20m', 'sprint_30m'], lowerIsBetter: true },
@@ -26,19 +27,19 @@ export default function PhysicalPage() {
   const canEdit = can('physical', 2) && inTeam(team?.id)
   const g = GROUPS[group]
 
+  const latest = useLatest()
   const load = useCallback(async () => {
     if (!roster) return
+    const live = latest()
     const ids = roster.map(r => r.player_id)
     if (!ids.length) { setRows([]); return }
     const { data } = await supabase.from('measurements').select('*').in('player_id', ids).in('metric', g.metrics).order('taken_on')
-    setRows((data as Measurement[]) ?? [])
-  }, [roster, g])
+    if (live()) setRows((data as Measurement[]) ?? [])
+  }, [roster, g, latest])
   useEffect(() => { setRows(null); load() }, [load])
 
-  const dates = useMemo(() => {
-    const ds = new Set<string>([...(rows ?? []).filter(r => r.team_id === team?.id || !r.team_id).map(r => r.taken_on ?? ''), ...extraDates].filter(Boolean))
-    return [...ds].sort()
-  }, [rows, extraDates, team])
+  const own = useMemo(() => (rows ?? []).filter(r => r.team_id === team?.id || !r.team_id), [rows, team])
+  const dates = useMemo(() => [...new Set([...own.map(r => r.taken_on ?? ''), ...extraDates].filter(Boolean))].sort(), [own, extraDates])
   const val = (pid: string, metric: Metric, date: string) => rows?.find(r => r.player_id === pid && r.metric === metric && r.taken_on === date)
   const players = (roster ?? []).filter(r => r.status !== 'left')
 
@@ -93,7 +94,7 @@ export default function PhysicalPage() {
                       )
                     }))}
                     {g.metrics.map(m => {
-                      const series = (rows ?? []).filter(x => x.player_id === r.player_id && x.metric === m && x.taken_on).sort((a, b) => a.taken_on!.localeCompare(b.taken_on!))
+                      const series = own.filter(x => x.player_id === r.player_id && x.metric === m && x.taken_on).sort((a, b) => a.taken_on!.localeCompare(b.taken_on!))
                       if (series.length < 2) return <td key={'c' + m} className="border-l border-line/60 px-2 text-center text-faint">—</td>
                       const diff = Number(series[series.length - 1].value) - Number(series[0].value)
                       const good = g.lowerIsBetter ? diff < 0 : diff > 0

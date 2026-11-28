@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import type { Session } from '@supabase/supabase-js'
 import { stopViewAs, viewingAs } from './viewAs'
 import { supabase, type Profile, type Project, type Season } from './supabase'
-import { clearCache, clearOutbox } from './offline'
+import { clearCache, setOutboxUser } from './offline'
+import { forgetPushOnThisDevice } from './push'
 
 interface AuthState {
   loading: boolean
@@ -56,13 +57,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => { currentUser.current = data.session?.user.id ?? null; load(data.session) })
+    supabase.auth.getSession().then(({ data }) => { currentUser.current = data.session?.user.id ?? null; setOutboxUser(currentUser.current); load(data.session) })
     // Supabase re-emits SIGNED_IN whenever the tab regains focus. Only a real change of user may reload the app,
     // otherwise every open form would be lost when someone switches tabs.
     const { data: sub } = supabase.auth.onAuthStateChange((evt, s) => {
       const prev = currentUser.current
       const next = s?.user.id ?? null
-      if (evt === 'SIGNED_OUT' || (evt === 'SIGNED_IN' && next !== prev)) { currentUser.current = next; setLoading(true); if (prev) { clearCache(); clearOutbox() } load(s) }
+      if (evt === 'SIGNED_OUT' || (evt === 'SIGNED_IN' && next !== prev)) {
+        currentUser.current = next; setLoading(true)
+        if (prev) clearCache()
+        if (next && !viewingAs()) forgetPushOnThisDevice(next)
+        setOutboxUser(next); load(s)
+      }
       else setSession(s)
     })
     return () => sub.subscription.unsubscribe()
@@ -78,7 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setViewSeason: id => { setViewId(id); try { sessionStorage.setItem('tonynext.viewSeason', id) } catch { /* storage blocked */ } },
     refresh: async () => { const { data } = await supabase.auth.getSession(); await load(data.session) },
     // Signing out while the owner views the system as someone else returns to the owner's own account.
-    signOut: async () => { if (viewingAs()) await stopViewAs(); else await supabase.auth.signOut() },
+    signOut: async () => { if (viewingAs()) await stopViewAs(); else { await forgetPushOnThisDevice(); await supabase.auth.signOut() } },
   }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
