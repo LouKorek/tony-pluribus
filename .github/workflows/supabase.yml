@@ -1,19 +1,12 @@
-# Applies new database migrations and deploys changed edge functions whenever main changes them.
-# Runs on GitHub, so nothing depends on a personal computer being on.
-# Needs two repository secrets (Settings › Secrets and variables › Actions):
+# Backup deploy path. The usual path is the Supabase connector of Claude, which applies migrations and deploys
+# functions from the cloud. This workflow runs only when started by hand (Actions › Supabase deploy › Run workflow)
+# and needs two repository secrets (Settings › Secrets and variables › Actions), which a person adds:
 #   SUPABASE_ACCESS_TOKEN  – a personal access token from supabase.com/dashboard/account/tokens
 #   SUPABASE_DB_PASSWORD   – the database password of the project (Project Settings › Database)
-# Without them the workflow only reports that they are missing.
+# It applies new migrations (supabase db push) and deploys the functions asked for, or the ones changed by the last commit.
 name: Supabase deploy
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'supabase/migrations/**'
-      - 'supabase/functions/**'
-      - 'supabase/config.toml'
-      - '.github/workflows/supabase.yml'
   workflow_dispatch:
     inputs:
       functions:
@@ -66,7 +59,7 @@ jobs:
         if: steps.secrets.outputs.ok == 'true'
         env:
           WANTED: ${{ github.event.inputs.functions }}
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ github.event.before || 'HEAD~1' }}
         run: |
           ALL=$(ls supabase/functions)
           if [ "$WANTED" = "all" ]; then
