@@ -118,9 +118,11 @@ create extension if not exists fuzzystrmatch with schema extensions;
 -- every word of the shorter spelling is a word of the longer one (one letter of difference is a typing slip: Ntwari / Ntwali)
 create or replace function public.talent_tokens_within(a text[], b text[]) returns boolean
 language sql immutable set search_path = public, extensions as $$
+  -- a slip of one letter counts in a name of two words or more; a single word may only be cut short (Cedric / Cedrick)
   select cardinality(a) > 0 and cardinality(a) <= cardinality(b)
      and not exists (select 1 from unnest(a) x where not exists (
-           select 1 from unnest(b) y where y = x or (least(length(x), length(y)) >= 5 and levenshtein(x, y) <= 1)))
+           select 1 from unnest(b) y where y = x or (least(length(x), length(y)) >= 5 and levenshtein(x, y) <= 1
+                                                      and (cardinality(a) >= 2 or x like y || '%' or y like x || '%'))))
 $$;
 create or replace function public.talent_names_related(a text[], b text[]) returns boolean
 language sql immutable set search_path = public, extensions as $$
@@ -329,9 +331,19 @@ language sql stable security definer set search_path = public as $$
        and not exists (select 1 from public.team_players p1 join public.team_players p2 on p2.team_id = p1.team_id where p1.player_id = a.id and p2.player_id = b.id)
   ), rel as materialized (
     select o.x, o.y, o.y_in_x from ok o where o.related
-  ), unsure as ( -- fits two records that are not each other; two shorter forms that both sit inside a full name do not clash
+  ), unsure1 as ( -- fits two records that are not each other; two shorter forms that both sit inside a full name do not clash
     select distinct r1.x id from rel r1 join rel r2 on r2.x = r1.x and r2.y > r1.y
      where not exists (select 1 from rel r3 where r3.x = r1.y and r3.y = r2.y)
+       and not (r1.y_in_x and r2.y_in_x and exists (select 1 from ok o where o.x = r1.y and o.y = r2.y))
+  ), lone as materialized ( -- a first name alone that fits several boys says nothing about any of them
+    select u.id from unsure1 u join tony t on t.id = u.id where cardinality(t.tk) = 1
+  ), rel2 as materialized (
+    select r.* from rel r where r.x not in (select id from lone) and r.y not in (select id from lone)
+  ), unsure as (
+    select id from lone
+    union
+    select distinct r1.x from rel2 r1 join rel2 r2 on r2.x = r1.x and r2.y > r1.y
+     where not exists (select 1 from rel2 r3 where r3.x = r1.y and r3.y = r2.y)
        and not (r1.y_in_x and r2.y_in_x and exists (select 1 from ok o where o.x = r1.y and o.y = r2.y))
   )
   select r.x, r.y, a.nm, b.nm, cardinality(a.tk), a.weight, r.x in (select id from unsure)
