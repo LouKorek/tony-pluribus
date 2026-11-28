@@ -53,7 +53,9 @@ begin
       end if;
       if v_ph is null then continue; end if;
       update public.match_players set match_id = r.id where match_id = v_ph;
-      update public.matches m set played_on = c.played_on, venue = coalesce(m.venue, c.venue) from public.matches c where c.id = v_ph and m.id = r.id;
+      update public.matches m set played_on = c.played_on, venue = coalesce(m.venue, c.venue),
+             goals_for = coalesce(m.goals_for, c.goals_for), goals_against = coalesce(m.goals_against, c.goals_against)
+        from public.matches c where c.id = v_ph and m.id = r.id;
       delete from public.matches where id = v_ph;
       done := array_append(done, r.id);
       n := n + 1;
