@@ -6,11 +6,24 @@
 create or replace function pg_temp.patch_fn(p_fn regprocedure, p_old text, p_new text) returns void language plpgsql as $$
 declare src text := pg_get_functiondef(p_fn);
 begin
-  if position(p_old in src) = 0 then
-    if position(p_new in src) > 0 then return; end if;
-    raise exception 'patch_fn: the text to replace was not found in %', p_fn;
-  end if;
+  if position(p_new in src) > 0 then return; end if; -- already in place (the new text may contain the old one)
+  if position(p_old in src) = 0 then raise exception 'patch_fn: the text to replace was not found in %', p_fn; end if;
   execute replace(src, p_old, p_new);
+end $$;
+
+-- a patch whose new text contained the old one was applied twice by a re-run of 0041: the doubled lines go
+do $$
+declare r record; src text; line text;
+begin
+  for r in select * from (values
+      ('public.talent_content_kind(text, text)'::regprocedure, E'    when p_ext = ''pdf'' then case when p_path ~ ''^Season \\d{4}-\\d{4}/[^/]+/'' and p_path ~* ''MATCH REPORT[^/]*$'' then ''matchreport'' end\n'),
+      ('public.talent_apply(uuid, text, jsonb)'::regprocedure, E'    when ''matchreport'' then public.talent_apply_matchreport(p_file, p)\n')) v(fn, line) loop
+    src := pg_get_functiondef(r.fn); line := r.line;
+    if position(line || line in src) > 0 then
+      while position(line || line in src) > 0 loop src := replace(src, line || line, line); end loop;
+      execute src;
+    end if;
+  end loop;
 end $$;
 
 -- a date with dashes counts only at the very end of the name (a score such as 6-1 sits in brackets, earlier)

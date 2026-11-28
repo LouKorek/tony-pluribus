@@ -5,10 +5,8 @@
 create or replace function pg_temp.patch_fn(p_fn regprocedure, p_old text, p_new text) returns void language plpgsql as $$
 declare src text := pg_get_functiondef(p_fn);
 begin
-  if position(p_old in src) = 0 then
-    if position(p_new in src) > 0 then return; end if;
-    raise exception 'patch_fn: the text to replace was not found in %', p_fn;
-  end if;
+  if position(p_new in src) > 0 then return; end if; -- already in place (the new text may contain the old one)
+  if position(p_old in src) = 0 then raise exception 'patch_fn: the text to replace was not found in %', p_fn; end if;
   execute replace(src, p_old, p_new);
 end $$;
 
