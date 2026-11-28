@@ -75,7 +75,9 @@ language sql stable security definer set search_path = public as $$
     select tp.player_id, string_agg(t.name || ' ' || s.label, ' · ' order by s.label) teams
       from public.team_players tp join public.teams t on t.id = tp.team_id join public.seasons s on s.id = t.season_id group by tp.player_id)
   select g.x, g.x_name, (select teams from team_of where team_of.player_id = g.x),
-         jsonb_agg(distinct jsonb_build_object('id', g.y, 'name', g.y_name, 'teams', (select teams from team_of where team_of.player_id = g.y)))
+         -- the players it could be: full names only (another lone first name is not an answer)
+         coalesce(jsonb_agg(distinct jsonb_build_object('id', g.y, 'name', g.y_name, 'teams', (select teams from team_of where team_of.player_id = g.y)))
+                    filter (where position(' ' in g.y_name) > 0), '[]'::jsonb)
     from g where g.x_unsure
    group by g.x, g.x_name
    order by g.x_name
