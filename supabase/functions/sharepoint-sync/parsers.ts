@@ -494,6 +494,8 @@ export function parseMatchReport(text: string, path = ''): Parsed {
       goals_for: final?.[0] ?? null, goals_against: final?.[1] ?? null, ht_for: half?.[0] ?? null, ht_against: half?.[1] ?? null,
       tony_first: sides.length >= 2 ? tonyFirst : null, venue_name: venue && !/^n\/?a$/i.test(venue) ? venue.slice(0, 80) : null,
       date: when.date, date_alt: when.alt, kickoff: when.kickoff,
+      // the side that is not Tony, as the report writes it
+      opponent: (sides.length >= 2 ? (tonyFirst ? sides[1] : sides[0]) : '').replace(/\s+U\s*-?\d{2}\s*$/i, '').trim().slice(0, 80) || null,
     },
     rows: final ? 1 : 0, notes,
   }
