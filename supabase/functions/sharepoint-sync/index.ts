@@ -86,7 +86,7 @@ Deno.serve(async req => {
       const r = await fetch(`${GRAPH}/drives/${state.drive_id}/items/${f.item_id}/content`, { headers: { authorization: `Bearer ${tok.access_token}` } })
       if (!r.ok) return json({ error: `download ${r.status}` }, 502)
       const bytes = new Uint8Array(await r.arrayBuffer())
-      if (/\.pdf$/i.test(f.path)) { const text = await pdfText(bytes); return json({ ok: true, path: f.path, text: text.slice(0, body.chars ?? 1500), parsed: parseMatchReport(text) }) }
+      if (/\.pdf$/i.test(f.path)) { const text = await pdfText(bytes); return json({ ok: true, path: f.path, text: text.slice(0, body.chars ?? 1500), parsed: parseMatchReport(text, f.path) }) }
       if (body.parse) { // what the parser makes of it, without applying
         const { data: kind } = await db.rpc('talent_content_kind', { p_path: f.path, p_ext: f.path.split('.').pop()?.toLowerCase() })
         const parsed = parseWorkbook(String(body.parse === true ? kind : body.parse), bytes, f.path)
@@ -197,7 +197,7 @@ Deno.serve(async req => {
         const r = await fetch(`${GRAPH}/drives/${driveId}/items/${f.item_id}/content`, { headers: { authorization: `Bearer ${tok.access_token}` } })
         if (!r.ok) throw new Error(`download ${r.status}`)
         const bytes = new Uint8Array(await r.arrayBuffer())
-        const parsed = f.kind === 'matchreport' ? parseMatchReport(await pdfText(bytes)) : parseWorkbook(f.kind, bytes, f.path)
+        const parsed = f.kind === 'matchreport' ? parseMatchReport(await pdfText(bytes), f.path) : parseWorkbook(f.kind, bytes, f.path)
         const { data: n, error } = await db.rpc('talent_apply', { p_file: f.id, p_kind: f.kind, p: parsed.payload })
         if (error) throw new Error(error.message)
         content.read++; content.rows += Number(n ?? 0)

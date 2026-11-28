@@ -426,8 +426,42 @@ export function parseWeekReport(wb: XLSX.WorkBook, path: string): Parsed {
 }
 
 // ───────── Match report (PDF) ─────────
+/** The date cell of a match report, as people type it: "12.09.2026-09:00", "20 June 2026 (15h00)", "13/june 2026 (11h00)",
+ *  "07th November, 207 (02PM)". The year is taken from the season when it is missing or mistyped. A date outside the season
+ *  or after today is not a date; `alt` is the same day in the month of the folder the report is filed in, when that differs. */
+export function reportDate(cell: string, path: string, today = new Date()): { date: string | null; alt: string | null; kickoff: string | null } {
+  const season = seasonOf(path)
+  const folderMonth = (() => { const m = /\/\s*\d{0,2}\s*[.\-]?\s*([A-Za-z]{3,})\s*\/[^/]*$/.exec(path); return m ? monthIndex(m[1]) : null })()
+  const num = /(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{2,4})/.exec(cell)
+  const txt = num ? null : /(\d{1,2})\s*(?:st|nd|rd|th)?[\s/.,-]*([A-Za-z]{3,})[\s/.,-]*(\d{2,4})?/.exec(cell)
+  let day: number | null = null, mon: number | null = null, typed: number | null = null, rest = cell
+  if (num) { day = Number(num[1]); mon = Number(num[2]) - 1; typed = Number(num[3].length === 2 ? '20' + num[3] : num[3]); rest = cell.slice(num.index + num[0].length) }
+  else if (txt && monthIndex(txt[2]) != null && monthIndex(txt[2])! >= 0) { day = Number(txt[1]); mon = monthIndex(txt[2]); typed = txt[3] ? Number(txt[3].length === 2 ? '20' + txt[3] : txt[3]) : null; rest = cell.slice(txt.index + txt[0].length) }
+  const tomorrow = new Date(today.getTime() + 86400000)
+  const limit = iso(tomorrow.getUTCFullYear(), tomorrow.getUTCMonth(), tomorrow.getUTCDate())
+  const build = (m: number | null): string | null => {
+    if (day == null || m == null || m < 0 || m > 11 || day < 1 || day > 31) return null
+    const y = season ? yearFor(season, m) : (typed && typed > 2000 && typed < 2100 ? typed : null)
+    if (y == null || new Date(Date.UTC(y, m, day)).getUTCDate() !== day) return null
+    const d = iso(y, m, day)
+    if (season && (d < `${season[0]}-08-01` || d > `${season[1]}-07-31`)) return null
+    return d > limit ? null : d
+  }
+  const date = build(mon)
+  const alt = folderMonth != null && folderMonth >= 0 && folderMonth !== mon ? build(folderMonth) : null
+  // the hour: "-09:00", "(15h00)", "(02PM)", "11h"
+  const h = /(\d{1,2})\s*(?:[:hH]\s*(\d{2}))?\s*(am|pm)?/i.exec(rest.replace(/^[\s,\-(]+/, ''))
+  let kickoff: string | null = null
+  if (h && (h[2] != null || h[3] != null || /^[\s,\-(]*\d{1,2}\s*[hH]\b/.test(rest))) {
+    let hh = Number(h[1]); const ap = h[3]?.toLowerCase()
+    if (ap === 'pm' && hh < 12) hh += 12; if (ap === 'am' && hh === 12) hh = 0
+    if (hh < 24) kickoff = `${pad(hh)}:${h[2] ?? '00'}`
+  }
+  return { date, alt, kickoff }
+}
+
 /** The header table of a match report: "GAME TONY U20 X Ntwari FA … HALF TIME 2-0 … DATE / HOUR 12.09.2026-09:00 FINAL SCORE 2-0" */
-export function parseMatchReport(text: string): Parsed {
+export function parseMatchReport(text: string, path = ''): Parsed {
   const t = text.replace(/[‐-―−]/g, '-').replace(/\s+/g, ' ')
   const notes: string[] = []
   const pair = (label: RegExp) => { const m = new RegExp(label.source + '\\s*:?\\s*(\\d{1,2})\\s*[-:xX]\\s*(\\d{1,2})(?!\\d)', 'i').exec(t); return m ? [Number(m[1]), Number(m[2])] as [number, number] : null }
@@ -437,15 +471,16 @@ export function parseMatchReport(text: string): Parsed {
   const sides = game.split(/\s+(?:x|vs\.?|v\.?|-)\s+/i).map(x => x.trim()).filter(Boolean)
   const tonyFirst = sides.length < 2 || /\btony\b/i.test(sides[0]) || !/\btony\b/i.test(sides[1])
   if (!tonyFirst) { if (final) final = [final[1], final[0]]; if (half) half = [half[1], half[0]] }
-  const when = /(\d{1,2})[./-](\d{1,2})[./-](\d{4})\s*-?\s*(?:(\d{1,2})\s*[:hH]\s*(\d{2})?)?/.exec(/DATE\s*\/?\s*HOUR\s*:?\s*(.{0,40})/i.exec(t)?.[1] ?? '')
+  const cell = (/DATE\s*\/?\s*HOUR\s*:?\s*(.{0,48})/i.exec(t)?.[1] ?? '').replace(/\s*FINAL\s*SCORE.*$/i, '')
+  const when = reportDate(cell, path)
   const venue = /\bVENUE\s*:?\s*(.+?)\s+(?:HALF|DATE|FINAL|FIXTURE)\b/i.exec(t)?.[1]?.trim() || null
   if (!final) notes.push('no final score in the report')
+  if (cell.trim() && !when.date) notes.push(`date not read: "${cell.trim().slice(0, 40)}"`)
   return {
     payload: {
       goals_for: final?.[0] ?? null, goals_against: final?.[1] ?? null, ht_for: half?.[0] ?? null, ht_against: half?.[1] ?? null,
       tony_first: sides.length >= 2 ? tonyFirst : null, venue_name: venue && !/^n\/?a$/i.test(venue) ? venue.slice(0, 80) : null,
-      date: when ? `${when[3]}-${pad(Number(when[2]))}-${pad(Number(when[1]))}` : null,
-      kickoff: when?.[4] ? `${pad(Number(when[4]))}:${when[5] ?? '00'}` : null,
+      date: when.date, date_alt: when.alt, kickoff: when.kickoff,
     },
     rows: final ? 1 : 0, notes,
   }
