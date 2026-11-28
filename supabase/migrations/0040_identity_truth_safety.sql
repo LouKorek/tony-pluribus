@@ -309,51 +309,86 @@ grant execute on function public.merge_players(uuid, uuid) to authenticated;
 --     Two records are the same player when their names are forms of one another, they were never in the same
 --     squad, their ages can agree — and nobody else fits: a record whose name fits two players who are not
 --     each other ("Cedrick" beside Iradukunda Cedrick and Ngaboyishema Cedrick) is left for a person to decide.
-create or replace function public.tony_identity_pairs(p_project uuid)
-returns table (keep_id uuid, drop_id uuid, keep_name text, drop_name text)
+create or replace function public.tony_identity_graph(p_project uuid)
+returns table (x uuid, y uuid, x_name text, y_name text, x_tokens int, x_weight int, x_unsure boolean)
 language sql stable security definer set search_path = public as $$
-  with recursive tony as (
-    select p.id, string_to_array(p.name_key, ' ') tk, public.talent_player_keys(p.id) keys, public.talent_player_years(p.id) yrs, trim(coalesce(p.last_name, '') || ' ' || coalesce(p.first_name, '')) nm,
+  with tony as materialized (
+    select p.id, string_to_array(p.name_key, ' ') tk, public.talent_player_keys(p.id) keys, public.talent_player_years(p.id) yrs,
+           trim(coalesce(p.last_name, '') || ' ' || coalesce(p.first_name, '')) nm,
            ((select count(*) from public.attendance a where a.player_id = p.id) + (select count(*) from public.match_players m where m.player_id = p.id) * 5)::int as weight
       from public.players p
      where p.project_id = p_project and p.merged_into is null and coalesce(p.name_key, '') <> ''
        and (exists (select 1 from public.team_players tp where tp.player_id = p.id) or exists (select 1 from public.evaluations e where e.player_id = p.id)
             or exists (select 1 from public.measurements m where m.player_id = p.id) or exists (select 1 from public.match_players m where m.player_id = p.id))
-  ), ok as ( -- two records that could be one boy: never in the same squad, ages that can agree
+  ), ok as materialized ( -- two records that could be one boy: never in the same squad, ages that can agree
     select a.id x, b.id y,
            exists (select 1 from unnest(a.keys) fa where public.talent_key_fits(string_to_array(fa, ' '), b.keys)) related,
            exists (select 1 from unnest(b.keys) fb, unnest(a.keys) fa where public.talent_tokens_within(string_to_array(fb, ' '), string_to_array(fa, ' '))) y_in_x
       from tony a join tony b on a.id <> b.id
        and (a.yrs is null or b.yrs is null or a.yrs && b.yrs)
        and not exists (select 1 from public.team_players p1 join public.team_players p2 on p2.team_id = p1.team_id where p1.player_id = a.id and p2.player_id = b.id)
-  ), rel as (
-    select x, y, y_in_x from ok where related
+  ), rel as materialized (
+    select o.x, o.y, o.y_in_x from ok o where o.related
   ), unsure as ( -- fits two records that are not each other; two shorter forms that both sit inside a full name do not clash
     select distinct r1.x id from rel r1 join rel r2 on r2.x = r1.x and r2.y > r1.y
      where not exists (select 1 from rel r3 where r3.x = r1.y and r3.y = r2.y)
        and not (r1.y_in_x and r2.y_in_x and exists (select 1 from ok o where o.x = r1.y and o.y = r2.y))
+  )
+  select r.x, r.y, a.nm, b.nm, cardinality(a.tk), a.weight, r.x in (select id from unsure)
+    from rel r join tony a on a.id = r.x join tony b on b.id = r.y
+$$;
+revoke execute on function public.tony_identity_graph(uuid) from public, anon, authenticated;
+
+create or replace function public.tony_identity_pairs(p_project uuid)
+returns table (keep_id uuid, drop_id uuid, keep_name text, drop_name text)
+language sql stable security definer set search_path = public as $$
+  with recursive g as materialized (
+    select * from public.tony_identity_graph(p_project)
   ), good as (
-    select x, y from rel where x not in (select id from unsure) and y not in (select id from unsure)
+    select g.x, g.y from g where not g.x_unsure and not exists (select 1 from g o where o.x = g.y and o.x_unsure)
   ), reach(a, b) as (
-    select x, y from good union select r.a, g.y from reach r join good g on g.x = r.b
+    select x, y from good union select r.a, o.y from reach r join good o on o.x = r.b
   ), grp as (
     select a id, least(a::text, min(b::text)) head from reach group by a
-  ), ranked as ( -- inside a group the fullest record is kept: a real name before a nickname, then the one with the most football data
-    select g.head, t.id, t.nm, row_number() over (partition by g.head order by (cardinality(t.tk) >= 2) desc, t.weight desc, cardinality(t.tk) desc, t.id) rn
-      from grp g join tony t on t.id = g.id
+  ), node as (
+    select distinct on (x) x id, x_name nm, x_tokens tokens, x_weight weight from g
+  ), ranked as ( -- inside a group the record with the most football data is kept: a name of two words or more before a nickname
+    select grp.head, n.id, n.nm, row_number() over (partition by grp.head order by (n.tokens >= 2) desc, n.weight desc, n.tokens desc, n.id) rn
+      from grp join node n on n.id = grp.id
   )
   select k.id, d.id, k.nm, d.nm from ranked k join ranked d on d.head = k.head and d.rn > 1 where k.rn = 1
 $$;
 revoke execute on function public.tony_identity_pairs(uuid) from public, anon, authenticated;
 
+-- the records left for a person: a name that fits more than one player (shown in the Sync Center)
+create or replace function public.tony_identity_open(p_project uuid default null)
+returns table (player_id uuid, name text, fits text)
+language sql stable security definer set search_path = public as $$
+  select g.x, g.x_name, string_agg(distinct g.y_name, ' · ' order by g.y_name)
+    from public.tony_identity_graph(coalesce(p_project, public.my_project())) g
+   where g.x_unsure and public.is_staff() and (p_project is null or p_project = public.my_project())
+   group by g.x, g.x_name
+$$;
+revoke execute on function public.tony_identity_open(uuid) from public, anon;
+grant execute on function public.tony_identity_open(uuid) to authenticated;
+
 create or replace function public.tony_identity_merge(p_project uuid) returns int
 language plpgsql security definer set search_path = public as $$
-declare r record; n int := 0;
+declare r record; n int := 0; d public.players;
 begin
   for r in select * from public.tony_identity_pairs(p_project) loop
     if exists (select 1 from public.players where id = r.drop_id and merged_into is null) and exists (select 1 from public.players where id = r.keep_id and merged_into is null) then
+      select * into d from public.players where id = r.drop_id;
       perform public.merge_players_core(r.keep_id, r.drop_id);
-      update public.players set staff_notes = concat_ws(E'\n', staff_notes, 'Joined with the record written "' || r.drop_name || '" in the Tony files') where id = r.keep_id;
+      -- a kept record with one or two words in its name takes the fuller spelling of the same name
+      update public.players k set last_name = d.last_name, first_name = d.first_name,
+             staff_notes = concat_ws(E'\n', k.staff_notes, 'Joined with the record written "' || r.drop_name || '" in the Tony files')
+       where k.id = r.keep_id and cardinality(string_to_array(k.name_key, ' ')) <= 2
+         and cardinality(string_to_array(d.name_key, ' ')) > cardinality(string_to_array(k.name_key, ' '))
+         and public.talent_tokens_within(string_to_array(k.name_key, ' '), string_to_array(d.name_key, ' '));
+      if not found then
+        update public.players set staff_notes = concat_ws(E'\n', staff_notes, 'Joined with the record written "' || r.drop_name || '" in the Tony files') where id = r.keep_id;
+      end if;
       n := n + 1;
     end if;
   end loop;
