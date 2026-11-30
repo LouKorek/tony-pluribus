@@ -14,6 +14,7 @@ import { NotificationBell } from '../components/NotificationBell'
 import { SYNC_EN, SyncButton } from '../components/SyncStatus'
 import { clearCache } from '../lib/offline'
 import { ThemeButton } from '../lib/theme'
+import { useReviewCount } from '../lib/review'
 
 export function Brand({ compact }: { compact?: boolean }) {
   return <Logo variant="wordmark" color="neon" className={compact ? 'h-[18px]' : 'h-[22px]'} />
@@ -88,6 +89,7 @@ function SeasonPicker() {
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { profile, signOut, can } = useAuth()
+  const review = useReviewCount()
   const role = profile?.role
   return (
     <div className="flex h-full flex-col bg-ink text-white">
@@ -125,6 +127,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                     {({ isActive }) => (<>
                       <Icon size={16} className={cx('shrink-0', isActive ? 'text-ink' : '')} />
                       <span className="flex-1 truncate">{i.label}</span>
+                      {i.to === '/review' && review && review.open > 0 && <span className={cx('rounded-full px-1.5 text-[11px] font-bold', isActive ? 'bg-ink text-neon' : review.urgent > 0 ? 'bg-danger text-white' : 'bg-white/15 text-white')}>{review.open}</span>}
                       {!live && !isActive && <span className="rounded bg-white/8 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-white/40">Soon</span>}
                     </>)}
                   </NavLink>

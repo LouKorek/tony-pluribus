@@ -21,8 +21,8 @@ export default function HomeScreen() {
   const campsWithRoom = camps.filter(c => eligibleFor(c, squad, groups).some(e => !e.already)).length
   const first = preview ? t('coachWord') : (profile?.full_name || profile?.username || '').split(' ')[0]
   // the server says who is active: kept by the coach or at a camp of the season, and not in a Tony squad
-  const active = squad.filter(p => (p as typeof p & { active?: boolean }).active ?? p.squad_status === 'active')
-  const figuresSeason = (standing as (typeof standing & { season?: string | null }) | null)?.season
+  const active = squad.filter(p => p.active ?? p.squad_status === 'active')
+  const figuresSeason = standing?.season
   const noPhoto = active.filter(p => !p.photo_path).length
   const today = kigaliToday()
   const weekAgo = daysAgo(7)

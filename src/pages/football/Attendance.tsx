@@ -2,13 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as R
 import { CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck } from 'lucide-react'
 import { supabase, errMsg } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
-import { CODE_LABEL, TeamBar, pname, useRoster, useTeamSeason, useTeams, type Mark, type TeamDay } from '../../lib/teams'
+import { ATT_CLASS, TeamBar, codeKey, pname, useAttendanceCodes, useRoster, useTeamSeason, useTeams, type Mark, type TeamDay } from '../../lib/teams'
+import { thisMonth, today as todayInRwanda } from '../../lib/day'
 import { Alert, Button, Card, Empty, Field, Input, Modal, PageHeader, Select, Spinner, cx } from '../../components/ui'
 import { useLatest } from '../../lib/latest'
 import { EditedMark, RemovedLine, useManualEdits, type EditValue } from '../../lib/edits'
 
-const CODES = ['A', 'JA', 'I', 'SI', 'S', 'M', 'SM', 'TM', 'PT', '*']
-const codeTone = (c: string) => ['A'].includes(c) ? 'bg-danger text-white' : ['I', 'SI'].includes(c) ? 'bg-warn text-white' : ['JA', 'S'].includes(c) ? 'bg-black/15 text-text' : ['M', 'SM'].includes(c) ? 'bg-ink text-neon' : 'bg-info-soft text-info'
+// the codes offered when a day is marked by hand; every other code of the sheets is still read and shown
+const QUICK_CODES = ['A', 'JA', 'I', 'SI', 'S', 'SE', 'M', 'SM', 'NT', 'TM', 'PT', '*', 'OUT']
 const monthLabel = (m: string) => new Date(m + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
 // month arithmetic on the calendar only: local time zones (Kigali, Lisbon, Israel) must not shift the month
 const shiftMonth = (m: string, d: number) => { const [y, mo] = m.split('-').map(Number); const t = y * 12 + (mo - 1) + d; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}` }
@@ -31,6 +32,7 @@ export default function AttendancePage() {
   const [err, setErr] = useState<string | null>(null)
   const canEdit = can('attendance', 2) && inTeam(team?.id)
   const edits = useManualEdits(team?.id)
+  const att = useAttendanceCodes()
 
   // months that have sessions, newest first; open the latest by default
   const latestMonths = useLatest()
@@ -42,7 +44,7 @@ export default function AttendancePage() {
       if (!live()) return
       const ms = [...new Set(((data as { day: string }[]) ?? []).map(d => d.day.slice(0, 7)))]
       setMonths(ms)
-      setMonth(ms[0] ?? new Date().toISOString().slice(0, 7))
+      setMonth(ms[0] ?? thisMonth())
     })
   }, [team, latestMonths])
 
@@ -75,12 +77,19 @@ export default function AttendancePage() {
   const reverted = () => { load(); edits.reload() }
 
   const players = useMemo(() => (roster ?? []).filter(r => r.status !== 'left'), [roster])
+  // the same reading as the season's figures: a session with another Tony team or a match day is attended,
+  // a day away with the national team is not counted at all, an empty cell means he was not expected
   const totals = (pid: string) => {
-    const tr = (days ?? []).filter(d => d.kind === 'training')
-    const att = tr.filter(d => (marks[d.id + pid]?.minutes ?? 0) > 0).length
+    const classes = (days ?? []).filter(d => d.kind === 'training').map(d => { const m = marks[d.id + pid]; return m ? att.classOf(m.code, m.minutes) : null })
     const mins = (days ?? []).reduce((s, d) => s + (marks[d.id + pid]?.minutes ?? 0), 0)
-    return { att, of: tr.length, mins }
+    return { att: classes.filter(att.attended).length, of: classes.filter(att.expected).length, away: classes.filter(c => c === 'selection').length, mins }
   }
+  // the codes that appear this month, in the order of the sheets' legend
+  const used = useMemo(() => {
+    const keys = new Set(Object.values(marks).map(m => codeKey(m.code)).filter((k): k is string => !!k))
+    const known = att.codes.filter(c => keys.has(c.code)).map(c => c.code)
+    return [...known, ...[...keys].filter(k => !known.includes(k)).sort()]
+  }, [marks, att.codes])
   const openCell = (e: RMouseEvent, day: TeamDay, pids: string[]) => {
     if (!canEdit) return
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -139,13 +148,13 @@ export default function AttendancePage() {
                         const me = edits.find('attendance', { day: d.day, seq: d.seq, player: r.player_id })
                         return (
                           <td key={d.id} className={cx('relative h-8 border-l border-line/60 p-0.5 text-center', canEdit && 'cursor-pointer hover:bg-paper')} onClick={e => openCell(e, d, [r.player_id])}>
-                            {m?.code ? <span className={cx('inline-block min-w-[26px] rounded px-1 py-0.5 text-[10px] font-bold', codeTone(m.code))} title={CODE_LABEL[m.code] ?? m.code}>{m.code}</span>
+                            {m?.code && !m.minutes ? <span className={cx('inline-block min-w-[26px] rounded px-1 py-0.5 text-[10px] font-bold', att.toneOf(m.code))} title={att.tipOf(m.code)}>{m.code}</span>
                               : m?.minutes ? <span className={cx('font-semibold', m.minutes >= (d.minutes ?? 60) ? 'text-good' : 'text-warn')}>{m.minutes}</span> : <span className="text-faint">·</span>}
                             {me && <EditedMark edit={me} describe={markText} canEdit={canEdit} onReverted={reverted} />}
                           </td>
                         )
                       })}
-                      <td className="px-2 py-1.5 text-right">{t.of ? `${t.att}/${t.of}` : '—'}</td>
+                      <td className="whitespace-nowrap px-2 py-1.5 text-right" title={t.of ? `${t.att} of the ${t.of} sessions he was expected at${t.away ? ` · ${t.away} away with the national team, not counted` : ''}` : 'Not expected at any session this month'}>{t.of ? `${t.att}/${t.of}` : '—'}{t.away > 0 && <span className="ml-1 rounded bg-neon px-1 text-[9px] font-bold text-ink">NT {t.away}</span>}</td>
                       <td className="px-3 py-1.5 text-right font-semibold">{t.mins || '—'}</td>
                     </tr>
                   )
@@ -160,17 +169,18 @@ export default function AttendancePage() {
             .map(edit => ({ edit, label: new Date(String(edit.key.day) + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + (edit.file_value?.label ? ` (${String(edit.file_value.label).toLowerCase()})` : '') }))} />
         <div data-tour="att-legend" className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted">
           <span><b className="text-good">90</b> minutes trained</span>
-          {CODES.map(c => <span key={c} className="flex items-center gap-1"><span className={cx('rounded px-1 text-[10px] font-bold', codeTone(c))}>{c}</span>{CODE_LABEL[c]}</span>)}
+          {used.map(c => <span key={c} className="flex items-center gap-1" title={att.tipOf(c)}><span className={cx('rounded px-1 text-[10px] font-bold', att.toneOf(c))}>{c}</span>{att.labelOf(c)}</span>)}
         </div>
+        <p className="mt-2 max-w-3xl text-xs text-faint">Sessions counts the days a player was expected at. Training with another Tony team ({ATT_CLASS.other_team.label.toLowerCase()}) and match days count as attended; days away with the national team are left out; an empty cell means he was not expected that day.</p>
       </>)}
 
-      {cell && <CellMenu cell={cell} onClose={() => setCell(null)} onPick={(mins, code) => setMark(cell.day, cell.players, mins, code)} />}
+      {cell && <CellMenu att={att} cell={cell} onClose={() => setCell(null)} onPick={(mins, code) => setMark(cell.day, cell.players, mins, code)} />}
       {adding && team && <AddDayModal teamId={team.id} month={month} onClose={() => setAdding(false)} onDone={day => { setAdding(false); setMonth(day.slice(0, 7)); setMonths(m => [...new Set([day.slice(0, 7), ...m])]); load(); edits.reload() }} />}
     </div>
   )
 }
 
-function CellMenu({ cell, onPick, onClose }: { cell: { day: TeamDay; players: string[]; x: number; y: number }; onPick: (minutes: number | null, code: string | null) => void; onClose: () => void }) {
+function CellMenu({ cell, onPick, onClose, att }: { att: ReturnType<typeof useAttendanceCodes>; cell: { day: TeamDay; players: string[]; x: number; y: number }; onPick: (minutes: number | null, code: string | null) => void; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const [mins, setMins] = useState(String(cell.day.minutes ?? 90))
   useEffect(() => {
@@ -187,7 +197,7 @@ function CellMenu({ cell, onPick, onClose }: { cell: { day: TeamDay; players: st
         <Button size="sm" variant="dark" className="h-9 flex-1" onClick={() => onPick(Number(mins) || 0, null)}>Trained {mins}′</Button>
       </div>
       <div className="mt-2 grid grid-cols-5 gap-1">
-        {CODES.map(c => <button key={c} title={CODE_LABEL[c]} onClick={() => onPick(null, c)} className={cx('h-8 rounded text-xs font-bold', codeTone(c))}>{c}</button>)}
+        {QUICK_CODES.map(c => <button key={c} title={att.tipOf(c)} onClick={() => onPick(null, c)} className={cx('h-8 rounded text-xs font-bold', att.toneOf(c))}>{c}</button>)}
       </div>
       <button onClick={() => onPick(null, null)} className="mt-2 w-full rounded-md py-1 text-xs font-semibold text-muted hover:bg-paper hover:text-text">Clear</button>
     </div>
@@ -195,7 +205,7 @@ function CellMenu({ cell, onPick, onClose }: { cell: { day: TeamDay; players: st
 }
 
 function AddDayModal({ teamId, month, onClose, onDone }: { teamId: string; month: string | null; onClose: () => void; onDone: (day: string) => void }) {
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayInRwanda()
   const [f, setF] = useState({ day: month && !today.startsWith(month) ? `${month}-01` : today, kind: 'training', minutes: '90', label: '' })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)

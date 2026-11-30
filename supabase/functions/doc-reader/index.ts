@@ -1,13 +1,14 @@
 // Tony Next · doc-reader.
 // Reads the players' documents (identity cards, birth certificates, contracts, release letters) and keeps what they
 // state: who the document is about, the date of birth, the dates it is valid for. Nothing else is kept, and identity
-// numbers are never asked for. Called every two minutes by the database while documents wait, or by an admin.
+// numbers are never asked for. Called every minute by the database while documents wait, or by an admin.
 // The document goes to the Anthropic API for reading and is not stored anywhere outside SharePoint.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { encodeBase64 } from 'jsr:@std/encoding@1/base64'
 
 const HTTP = { ok: 200, unauthorized: 401, forbidden: 403, notAllowed: 405, failed: 500, notConfigured: 503 } as const
-const DOCS_PER_CALL = 2          // one call stays well inside the function's time limit
+const DOCS_PER_CALL = 2          // when the caller does not say; the database asks for four
+const MOST_DOCS_PER_CALL = 5     // one call stays well inside the function's time limit
 const ANSWER_TOKENS = 600        // the JSON reply is short
 const DOCX_CHARS = 20000         // a contract in Word: the first pages hold the parties and the dates
 const ERROR_CHARS = 200
@@ -24,7 +25,7 @@ const MODEL = Deno.env.get('ANTHROPIC_DOC_MODEL') ?? 'claude-sonnet-5-5'
 
 const SYSTEM = `You read scanned documents of young football players in Rwanda (in English, French or Kinyarwanda): national identity cards, passports, birth certificates, player contracts and registration agreements, release letters, parental consent forms, medical notes.
 Reply with ONE JSON object and nothing else:
-{"doc_type": "national_id" | "passport" | "birth_certificate" | "contract" | "release_letter" | "consent" | "registration" | "medical" | "other",
+{"doc_type": "national_id" | "passport" | "birth_certificate" | "contract" | "registration" | "release_letter" | "consent" | "medical" | "photo" | "other",
  "holder_name": the full name of the PLAYER the document is about, as written (for a contract or consent: the player, not the parent or the club official), or null,
  "birth_date": the player's date of birth as YYYY-MM-DD, or null,
  "issued_on": the date the document was issued or signed, YYYY-MM-DD, or null,
@@ -34,7 +35,8 @@ Reply with ONE JSON object and nothing else:
  "club": for a contract or release letter, the club or organisation that is the other party, or null,
  "summary": one plain sentence saying what the document is,
  "confidence": "high" when the name and dates are clearly legible, "medium" when you had to infer a digit or a word, "low" when the scan is poor or you are unsure,
- "readable": false if the image shows no document or nothing can be read, else true}
+ "readable": false if nothing at all can be made out, else true}
+Kinds: "registration" is a player's registration agreement with an academy or a club (its term is the contract's term: give starts_on and ends_on). "photo" is a picture of a person with no document in it: say so in the summary, leave the other fields null, and keep "readable": true. "other" is any other letter or form: say in the summary what it is.
 Rules: dates are day-month-year in Rwanda (05/10/2011 is 5 October 2011). Give a date only if it is written in the document; never guess. Do NOT include identity numbers, passport numbers, phone numbers, addresses or parents' names anywhere in your answer.`
 
 interface Pending { document_id: string; project_id: string; kind: string; item_id: string; name: string; ext: string }
@@ -120,7 +122,9 @@ Deno.serve(async req => {
     const key = Deno.env.get('ANTHROPIC_API_KEY')
     if (!key) return json({ error: 'not_configured' }, HTTP.notConfigured)
 
-    const { data: pending, error } = await db.rpc('doc_reader_pending', { p_limit: DOCS_PER_CALL })
+    const asked = Number(((await req.json().catch(() => ({}))) as { limit?: number }).limit)
+    const limit = Number.isFinite(asked) && asked > 0 ? Math.min(Math.floor(asked), MOST_DOCS_PER_CALL) : DOCS_PER_CALL
+    const { data: pending, error } = await db.rpc('doc_reader_pending', { p_limit: limit })
     if (error) throw new Error(error.message)
     const docs = (pending ?? []) as Pending[]
     if (!docs.length) return json({ read: 0, left: 0 })

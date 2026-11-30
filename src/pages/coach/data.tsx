@@ -22,6 +22,8 @@ export interface SquadPlayer {
   photo_path: string | null; shirt_no: number | null; height_cm: number | null; weight_kg: number | null; measured_on: string | null
   school: string | null; sector: string | null; joined_year: number | null; squad_status: SquadStatus; pool_status: string
   sessions: number; log: LogItem[]
+  /** the server's reading: kept by the coach or at a camp of the season, and not in a Tony squad */
+  active?: boolean
   /** written while offline, not sent yet */
   pending?: boolean
 }
@@ -49,7 +51,7 @@ export type StaffRole = 'head_coach' | 'assistant' | 'gk_coach' | 'fitness' | 'p
 export const STAFF_ROLES: StaffRole[] = ['head_coach', 'assistant', 'gk_coach', 'fitness', 'physio', 'manager', 'volunteer', 'other']
 export interface StaffMember { id: string; name: string; role: StaffRole; phone: string | null; since_year: number | null; active: boolean; notes: string | null; pending?: boolean }
 export interface Equipment { item: string; label: string | null; good: number; worn: number; needed: number; quantity: number; condition: 'good' | 'worn' | 'missing'; notes: string | null; updated_at: string | null }
-export interface Standing { submitted: number; selected: number; rank: number | null; academies: number; region: string | null }
+export interface Standing { submitted: number; selected: number; rank: number | null; academies: number; region: string | null; season?: string | null }
 export type ProgrammeStatus = 'registered' | 'observed' | 'partner' | 'official'
 export interface Level { code: string; label: string; label_rw?: string | null; min_points: number; next?: { code: string; label: string; label_rw?: string | null; min_points: number } | null }
 export interface BadgeInfo { code: string; label: string; label_rw?: string | null; description: string; description_rw?: string | null; icon: string; family: string | null; tier: number; earned_at: string | null }

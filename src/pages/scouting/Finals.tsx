@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Plus, Trophy } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
@@ -17,6 +17,8 @@ export default function FinalsPage() {
   const nav = useNavigate()
   const { camps, stats, reload } = useCamps()
   const [creating, setCreating] = useState<Partial<Camp> | null>(null)
+  const [ov, setOv] = useState<{ selected: number; selected_in_squad: number } | null>(null)
+  useEffect(() => { if (viewSeason) supabase.rpc('season_overview', { p_season: viewSeason.id }).then(({ data }) => setOv(data as { selected: number; selected_in_squad: number })) }, [viewSeason])
   const canEdit = can('camps', 2)
   const finals = (camps ?? []).filter(c => c.stage !== 'district')
   const national = finals.find(c => c.stage === 'national_final')
@@ -44,6 +46,9 @@ export default function FinalsPage() {
             </Card>
           )}
         </div>
+
+        <p className="mt-3 text-xs text-muted" data-tour="finals-note">A card counts everyone on that final's list. The <Link to="/scouting/pool" className="font-semibold text-royal hover:underline">Potential pool</Link> shows where each player stands today, so a boy who went on from a province final to the national final is counted here in both and there once.
+          {ov && ov.selected > 0 && <> Of the {ov.selected} selected at the national final, <b className="text-text">{ov.selected_in_squad} are in a Tony squad</b>{ov.selected > ov.selected_in_squad && <> and <Link to="/review?area=pathway" className="font-semibold text-royal hover:underline">{ov.selected - ov.selected_in_squad} are not yet</Link></>}.</>}</p>
 
         <NationalBoard camp={national ?? null} />
       </>)}

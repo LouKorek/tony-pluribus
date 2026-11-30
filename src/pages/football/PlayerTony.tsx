@@ -7,13 +7,17 @@ import { useLatest } from '../../lib/latest'
 
 interface Membership { position: string | null; status: string; team: { id: string; name: string; season: { label: string } } }
 interface Ev { grade: string | null; summary: string | null; report_file_id: string | null; season: { label: string } }
+interface Att { season: string; team: string; sessions: number; attended: number; with_team: number; other_team: number; at_match: number; selection: number; medical: number; excused: number; unexcused: number; discipline: number; minutes: number }
+interface App { season: string; team: string; matches: number; starts: number; sub_on: number; unused: number; minutes: number; goals: number; assists: number; yellow: number; red: number }
+const sum = <T,>(rows: T[], f: (r: T) => number) => rows.reduce((a, r) => a + f(r), 0)
+const short = (season: string) => season.replace('-20', '/')
 
 /** The player's life at Tony: squads, attendance, matches, tests and evaluations. Shown inside the player card. */
 export function PlayerTony({ playerId, photoId }: { playerId: string; photoId?: string | null }) {
   const [teams, setTeams] = useState<Membership[] | null>(null)
   const [meas, setMeas] = useState<Measurement[]>([])
-  const [mt, setMt] = useState({ matches: 0, goals: 0, assists: 0, yellow: 0, red: 0 })
-  const [att, setAtt] = useState({ trained: 0, minutes: 0 })
+  const [att, setAtt] = useState<Att[]>([])
+  const [apps, setApps] = useState<App[]>([])
   const [evs, setEvs] = useState<Ev[]>([])
   const links = useFileLinks([photoId, ...evs.map(e => e.report_file_id)])
 
@@ -23,17 +27,15 @@ export function PlayerTony({ playerId, photoId }: { playerId: string; photoId?: 
     Promise.all([
       supabase.from('team_players').select('position, status, team:teams(id, name, season:seasons(label))').eq('player_id', playerId),
       supabase.from('measurements').select('*').eq('player_id', playerId).order('taken_on'),
-      supabase.from('match_players').select('goals, assists, yellow, red').eq('player_id', playerId),
-      supabase.from('attendance').select('minutes').eq('player_id', playerId).gt('minutes', 0),
+      supabase.rpc('player_appearances', { p_player: playerId }),
+      supabase.rpc('player_attendance', { p_player: playerId }),
       supabase.from('evaluations').select('grade, summary, report_file_id, season:seasons(label)').eq('player_id', playerId),
     ]).then(([t, m, mp, a, e]) => {
       if (!live()) return
       setTeams(((t.data as unknown as Membership[]) ?? []).sort((x, y) => y.team.season.label.localeCompare(x.team.season.label)))
       setMeas((m.data as Measurement[]) ?? [])
-      const ms = (mp.data as { goals: number; assists: number; yellow: number; red: number }[]) ?? []
-      setMt({ matches: ms.length, goals: ms.reduce((s, x) => s + x.goals, 0), assists: ms.reduce((s, x) => s + x.assists, 0), yellow: ms.reduce((s, x) => s + x.yellow, 0), red: ms.reduce((s, x) => s + x.red, 0) })
-      const as = (a.data as { minutes: number }[]) ?? []
-      setAtt({ trained: as.length, minutes: as.reduce((s, x) => s + (x.minutes ?? 0), 0) })
+      setApps(((mp.data as App[]) ?? []).sort((x, y) => y.season.localeCompare(x.season)))
+      setAtt(((a.data as Att[]) ?? []).filter(x => x.sessions + x.selection > 0).sort((x, y) => y.season.localeCompare(x.season)))
       setEvs(((e.data as unknown as Ev[]) ?? []).sort((x, y) => y.season.label.localeCompare(x.season.label)))
     })
   }, [playerId, newest])
@@ -41,6 +43,15 @@ export function PlayerTony({ playerId, photoId }: { playerId: string; photoId?: 
   if (!teams || (!teams.length && !meas.length && !evs.length)) return null
   const latest = (metric: Measurement['metric']) => [...meas].reverse().find(x => x.metric === metric)
   const first = (metric: Measurement['metric']) => meas.find(x => x.metric === metric)
+  const expected = sum(att, x => x.sessions), came = sum(att, x => x.attended)
+  const tiles: [string, string | number, string][] = [
+    ['Attendance', expected ? `${Math.round((came / expected) * 100)}%` : '—', `${came} of the ${expected} sessions he was expected at, over all his seasons. Sessions with another Tony team and match days count as attended; days away with the national team are not counted at all.`],
+    ['Training min.', sum(att, x => x.minutes).toLocaleString(), 'Minutes of training, all seasons'],
+    ['Matches', sum(apps, x => x.matches), `${sum(apps, x => x.starts)} starts · ${sum(apps, x => x.sub_on)} times on from the bench`],
+    ['Match min.', sum(apps, x => x.minutes).toLocaleString(), 'Minutes played in matches, where the team keeps an appearance sheet'],
+    ['Goals', sum(apps, x => x.goals), `${sum(apps, x => x.assists)} assists`],
+    ['Cards', `${sum(apps, x => x.yellow)}/${sum(apps, x => x.red)}`, 'Yellow / red'],
+  ]
 
   return (
     <section>
@@ -54,10 +65,29 @@ export function PlayerTony({ playerId, photoId }: { playerId: string; photoId?: 
         </div>
       )}
       <div className="grid grid-cols-3 gap-2 text-center sm:grid-cols-6">
-        {[['Sessions', att.trained], ['Minutes', att.minutes.toLocaleString()], ['Matches', mt.matches], ['Goals', mt.goals], ['Assists', mt.assists], ['Cards', `${mt.yellow}/${mt.red}`]].map(([l, v]) => (
-          <div key={l as string} className="rounded-lg bg-paper px-2 py-2"><div className="font-display text-xl font-semibold leading-none">{v}</div><div className="mt-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted">{l}</div></div>
+        {tiles.map(([l, v, tip]) => (
+          <div key={l} title={tip} className="rounded-lg bg-paper px-2 py-2"><div className="font-display text-xl font-semibold leading-none">{v}</div><div className="mt-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted">{l}</div></div>
         ))}
       </div>
+      {att.length > 0 && (
+        <div className="mt-3 overflow-x-auto rounded-lg border border-line">
+          <table className="w-full text-xs">
+            <thead><tr className="bg-paper text-left text-[10px] uppercase tracking-wide text-muted">
+              {['Season · team', 'Attendance', 'With the team', 'Other Tony team', 'Match day', 'National team', 'Injured / sick', 'Excused', 'Absent'].map((h, i) => <th key={h} className={cx('whitespace-nowrap px-2.5 py-1.5 font-semibold', i > 0 && 'text-right')}>{h}</th>)}
+            </tr></thead>
+            <tbody>
+              {att.map(x => (
+                <tr key={x.season + x.team} className="border-t border-line">
+                  <td className="whitespace-nowrap px-2.5 py-1.5 font-semibold">{short(x.season)} · {x.team}</td>
+                  <td className="px-2.5 py-1.5 text-right font-semibold">{x.sessions ? `${Math.round((x.attended / x.sessions) * 100)}%` : '—'}<span className="font-normal text-muted"> {x.attended}/{x.sessions}</span></td>
+                  {[x.with_team, x.other_team, x.at_match, x.selection, x.medical, x.excused].map((n, i) => <td key={i} className="px-2.5 py-1.5 text-right">{n || '·'}</td>)}
+                  <td className={cx('px-2.5 py-1.5 text-right', x.unexcused + x.discipline > 0 && 'font-semibold text-royal')}>{x.unexcused + x.discipline || '·'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {meas.length > 0 && (
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {(['sprint_10m', 'sprint_20m', 'weight_kg', 'height_cm'] as const).map(k => {

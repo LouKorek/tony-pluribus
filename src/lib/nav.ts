@@ -1,7 +1,7 @@
 import {
   LayoutGrid, Radar, CalendarRange, School, Tent, Trophy, Users2, Sparkles,
   Shirt, ClipboardCheck, Dumbbell, Swords, Timer, Star, FolderLock, FileText, Wallet, Handshake,
-  ArrowLeftRight, Building2, Bot, BarChart3, FileSpreadsheet, FolderTree, RefreshCcw, UserCog, Settings, Bell, Medal,
+  ArrowLeftRight, Building2, Bot, BarChart3, FileSpreadsheet, FolderTree, RefreshCcw, UserCog, Settings, Bell, Medal, ListChecks, Flag,
   type LucideIcon,
 } from 'lucide-react'
 import type { Role } from './supabase'
@@ -24,7 +24,11 @@ const STAFF: Role[] = ['owner', 'admin', 'staff', 'scout', 'observer']
 const ADMIN: Role[] = ['owner', 'admin']
 
 export const NAV: NavGroup[] = [
-  { label: '', items: [{ to: '/', label: 'Overview', icon: LayoutGrid, stage: 1, roles: STAFF }] },
+  { label: '', items: [
+    { to: '/', label: 'Overview', icon: LayoutGrid, stage: 1, roles: STAFF },
+    { to: '/review', label: 'Review', icon: ListChecks, stage: 18, roles: STAFF },
+    { to: '/assistant', label: 'AI assistant', icon: Bot, stage: 11, roles: STAFF, area: 'assistant' },
+  ] },
   {
     label: 'Scouting',
     items: [
@@ -47,6 +51,7 @@ export const NAV: NavGroup[] = [
       { to: '/matches', label: 'Matches', icon: Swords, stage: 8, roles: STAFF, area: 'matches' },
       { to: '/physical', label: 'Physical tests', icon: Timer, stage: 7, roles: STAFF, area: 'physical' },
       { to: '/evaluations', label: 'Evaluations', icon: Star, stage: 8, roles: STAFF, area: 'evaluations' },
+      { to: '/national-team', label: 'National team', icon: Flag, stage: 19, roles: STAFF, area: 'squads' },
     ],
   },
   {
@@ -58,7 +63,6 @@ export const NAV: NavGroup[] = [
       { to: '/partners', label: 'Club & partners', icon: Handshake, stage: 10, roles: STAFF, area: 'partners' },
       { to: '/transfers', label: 'Transfer desk', icon: ArrowLeftRight, stage: 11, roles: STAFF, area: 'transfers' },
       { to: '/club-portal', label: 'Club portal', icon: Building2, stage: 11, roles: ADMIN, area: 'club_portal' },
-      { to: '/assistant', label: 'AI assistant', icon: Bot, stage: 11, roles: STAFF, area: 'assistant' },
     ],
   },
   {

@@ -23,7 +23,7 @@ export default function TeamScreen() {
   const [editing, setEditing] = useState<SquadPlayer | 'new' | null>(params.get('add') ? 'new' : null)
   const [logging, setLogging] = useState<Session | 'new' | null>(null)
   const [matching, setMatching] = useState<Match | 'new' | null>(null)
-  const active = squad.filter(p => p.squad_status === 'active').length
+  const active = squad.filter(p => p.active ?? p.squad_status === 'active').length
   const action = preview ? null
     : tab === 'players' ? <Button data-tour="add-player" variant="primary" onClick={() => setEditing('new')}><Plus size={16} />{t('addPlayer')}</Button>
     : tab === 'training' ? <Button data-tour="log-session" variant="primary" onClick={() => setLogging('new')}><Plus size={16} />{t('logSession')}</Button>
@@ -394,7 +394,7 @@ function TrainingPanel({ onEdit }: { onEdit: (s: Session) => void }) {
   const F = useFmt()
   const { t } = useT()
   const { sessions, squad, preview, reload } = useCoach()
-  const active = squad.filter(p => p.squad_status === 'active').length
+  const active = squad.filter(p => p.active ?? p.squad_status === 'active').length
   const [del, setDel] = useState<string | null>(null)
   async function remove(id: string) { await supabase.rpc('coach_delete_session', { p_id: id }); setDel(null); await reload() }
   const topicLabel = (s: Session) => (s.focus?.length ? s.focus.map(f => t(FOCUS_T[f])).join(' · ') : s.topic ?? '')

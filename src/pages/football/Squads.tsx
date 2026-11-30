@@ -6,10 +6,22 @@ import { TeamBar, POS_LABEL, GRADE_LABEL, pname, useRoster, useTeamSeason, useTe
 import { Alert, Badge, Button, Card, Empty, Field, Modal, PageHeader, SearchInput, Select, Spinner, Stat, cx, useDebounced } from '../../components/ui'
 import { PlayerDrawer } from '../scouting/Players'
 import { useLatest } from '../../lib/latest'
+import { today } from '../../lib/day'
 import { EditedMark, RemovedLine, changedFields, useManualEdits, type EditValue, type ManualEdit } from '../../lib/edits'
 
 interface Summary { player_id: string; sessions: number; attended: number; minutes: number; matches: number; goals: number; assists: number; yellow: number; red: number
-  sprint_10m: number | null; sprint_20m: number | null; weight_kg: number | null; height_cm: number | null; grade: string | null }
+  sprint_10m: number | null; sprint_20m: number | null; weight_kg: number | null; height_cm: number | null; grade: string | null
+  team_sessions: number; with_team: number; other_team: number; at_match: number; selection: number; medical: number; excused: number; unexcused: number; discipline: number; not_expected: number
+  out_since: string | null; starts: number; sub_on: number; unused: number; match_minutes: number; team_matches: number; has_sheet: boolean }
+
+/** attendance in words: what the percentage is made of */
+const attendanceText = (s: Summary) => [
+  `${s.attended} of the ${s.sessions} sessions he was expected at`,
+  s.other_team ? `${s.other_team} of them with another Tony team` : '',
+  s.at_match ? `${s.at_match} at a match` : '',
+  s.medical ? `${s.medical} injured or sick` : '', s.excused ? `${s.excused} excused` : '', s.unexcused ? `${s.unexcused} absent without a reason` : '', s.discipline ? `${s.discipline} suspended` : '',
+  s.selection ? `Not counted: ${s.selection} away with the national team` : '',
+].filter(Boolean).join(' · ')
 
 // what the sheet says about a squad member, for the mark on a row changed here: "position GK, shirt 1"
 const memberText = (e: ManualEdit) => (v: EditValue) => {
@@ -50,12 +62,13 @@ export default function SquadsPage() {
     load()
   }, [team, roster, latest])
 
-  const list = useMemo(() => (roster ?? []).filter(r => !q || pname(r.player).toLowerCase().includes(q.toLowerCase())), [roster, q])
+  const list = useMemo(() => (roster ?? []).filter(r => !q || pname(r.player).toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => Number(a.status === 'left') - Number(b.status === 'left')), [roster, q])
   const active = (roster ?? []).filter(r => r.status !== 'left')
   const totals = useMemo(() => {
     const s = Object.values(sum)
     const att = s.reduce((a, x) => a + x.attended, 0), ses = s.reduce((a, x) => a + x.sessions, 0)
-    return { goals: s.reduce((a, x) => a + x.goals, 0), att: ses ? Math.round((att / ses) * 100) : 0, sessions: s[0]?.sessions ?? 0 }
+    return { goals: s.reduce((a, x) => a + x.goals, 0), att: ses ? Math.round((att / ses) * 100) : 0, sessions: s[0]?.team_sessions ?? 0, matches: s[0]?.team_matches ?? 0 }
   }, [sum])
 
   return (
@@ -67,8 +80,8 @@ export default function SquadsPage() {
       {!team ? (teams ? <Card><Empty icon={<Shirt size={20} />} title="No team this season">Teams appear once a season's squad is set up.</Empty></Card> : <Spinner />) : (<>
         <div data-tour="squad-stats" className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat accent label="Players" value={active.length} sub={`${(roster ?? []).length - active.length} left the squad`} />
-          <Stat label="Training sessions" value={totals.sessions} sub="this season" />
-          <Stat label="Attendance" value={`${totals.att}%`} sub="of training sessions" />
+          <Stat label="Training sessions" value={totals.sessions} sub={`and ${totals.matches} matches this season`} />
+          <Stat label="Attendance" value={`${totals.att}%`} sub="of the sessions each player was expected at" />
           <Stat label="Goals" value={totals.goals} sub="in recorded matches" />
         </div>
         <div className="mb-3 flex items-center justify-between gap-2">
@@ -79,7 +92,7 @@ export default function SquadsPage() {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1040px] text-sm">
                 <thead><tr className="border-b border-line bg-paper/70 text-left text-xs text-muted">
-                  {['Player', 'Pos.', 'Born', 'Attendance', 'Minutes', 'Matches', 'Goals', 'Assists', 'Cards', '10 m', '20 m', 'Weight', 'Height', 'Eval.', ''].map((h, i) => <th key={i} className={cx('whitespace-nowrap px-3 py-2.5 font-semibold', i > 2 && i < 14 && 'text-right')}>{h}</th>)}
+                  {['Player', 'Pos.', 'Born', 'Attendance', 'Training min.', 'Matches', 'Match min.', 'Goals', 'Assists', 'Cards', '10 m', '20 m', 'Weight', 'Height', 'Eval.', ''].map((h, i) => <th key={i} className={cx('whitespace-nowrap px-3 py-2.5 font-semibold', i > 2 && i < 15 && 'text-right')}>{h}</th>)}
                 </tr></thead>
                 <tbody>{list.map(r => {
                   const s = sum[r.player_id]
@@ -92,16 +105,21 @@ export default function SquadsPage() {
                         <div className="flex items-center gap-2">
                           <button onClick={() => setOpen(r.player_id)} className="whitespace-nowrap text-left font-semibold hover:text-royal">{pname(r.player)}</button>
                           {r.player.photo_file_id && photos[r.player.photo_file_id] && <a href={photos[r.player.photo_file_id].url} target="_blank" rel="noreferrer" title="Photo in SharePoint" className="text-faint hover:text-text"><Camera size={13} /></a>}
-                          {r.status !== 'active' && <Badge tone={r.status === 'injured' ? 'bad' : 'neutral'}>{r.status}</Badge>}
+                          {r.status !== 'active' && <Badge tone={r.status === 'injured' ? 'bad' : 'neutral'}>{r.status === 'left' && s?.out_since ? `out since ${new Date(s.out_since + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : r.status}</Badge>}
                         </div>
                       </td>
                       <td className="px-3 py-2" title={POS_LABEL[r.position ?? ''] ?? ''}>{r.position ?? '—'}</td>
                       <td className="px-3 py-2">{r.player.birth_year ?? '—'}</td>
                       <td className="px-3 py-2 text-right">
-                        {pct === null ? '—' : <span className="inline-flex items-center gap-2"><span className="h-1.5 w-14 rounded-full bg-black/5"><span className={cx('block h-1.5 rounded-full', pct >= 80 ? 'bg-good' : pct >= 60 ? 'bg-warn' : 'bg-royal')} style={{ width: `${pct}%` }} /></span>{pct}%</span>}
+                        {pct === null || !s ? '—' : <span className="inline-flex items-center gap-1.5" title={attendanceText(s)}>
+                          {s.other_team > 0 && <span className="rounded bg-info-soft px-1 text-[10px] font-bold text-info" title={`${s.other_team} sessions with another Tony team, counted as attended`}>+{s.other_team}</span>}
+                          {s.selection > 0 && <span className="rounded bg-ink px-1 text-[10px] font-bold text-neon" title={`${s.selection} sessions away with the national team, not counted against him`}>NT {s.selection}</span>}
+                          {s.unexcused > 0 && <span className="rounded bg-danger px-1 text-[10px] font-bold text-white" title={`${s.unexcused} absences without a reason`}>A {s.unexcused}</span>}
+                          <span className="h-1.5 w-14 rounded-full bg-black/5"><span className={cx('block h-1.5 rounded-full', pct >= 80 ? 'bg-good' : pct >= 60 ? 'bg-warn' : 'bg-royal')} style={{ width: `${pct}%` }} /></span>{pct}%</span>}
                       </td>
                       <td className="px-3 py-2 text-right">{s?.minutes ? s.minutes.toLocaleString() : '—'}</td>
-                      <td className="px-3 py-2 text-right">{s?.matches || '—'}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right" title={s?.has_sheet ? `${s.starts} starts · ${s.sub_on} times on from the bench · ${s.unused} times on the bench without playing` : 'Matches in which he scored, assisted or was booked: this team has no appearance sheet'}>{s?.matches ? <>{s.matches}{s.has_sheet && <span className="text-xs text-muted"> ({s.starts})</span>}</> : '—'}</td>
+                      <td className="px-3 py-2 text-right">{s?.match_minutes ? s.match_minutes.toLocaleString() : '—'}</td>
                       <td className="px-3 py-2 text-right font-semibold">{s?.goals || '—'}</td>
                       <td className="px-3 py-2 text-right">{s?.assists || '—'}</td>
                       <td className="px-3 py-2 text-right">{s && (s.yellow || s.red) ? <span className="inline-flex gap-1">{s.yellow > 0 && <span className="rounded-sm bg-warn px-1 text-[11px] font-bold text-white">{s.yellow}</span>}{s.red > 0 && <span className="rounded-sm bg-danger px-1 text-[11px] font-bold text-white">{s.red}</span>}</span> : '—'}</td>
@@ -169,7 +187,7 @@ function AddPlayersModal({ teamId, existing, onClose, onDone }: { teamId: string
   const n = Object.keys(picked).length
   async function save() {
     setBusy(true); setErr(null)
-    const { error } = await supabase.from('team_players').insert(Object.values(picked).map(p => ({ team_id: teamId, player_id: p.id, position: p.pos || null, joined_on: new Date().toISOString().slice(0, 10) })))
+    const { error } = await supabase.from('team_players').insert(Object.values(picked).map(p => ({ team_id: teamId, player_id: p.id, position: p.pos || null, joined_on: today() })))
     const ids = Object.keys(picked)
     const pool = error ? null : await supabase.from('players').update({ pool_status: 'tony_squad' }).in('id', ids).select('id')
     setBusy(false)
@@ -219,7 +237,7 @@ function EditMemberModal({ member, onClose, onDone }: { member: TeamPlayer; onCl
   async function save() {
     setBusy(true)
     const { error } = await supabase.from('team_players').update({ position: f.position || null, shirt: f.shirt ? Number(f.shirt) : null, status: f.status, notes: f.notes || null,
-      ...(f.status === 'left' && member.status !== 'left' ? { left_on: new Date().toISOString().slice(0, 10) } : {}) }).eq('id', member.id)
+      ...(f.status === 'left' && member.status !== 'left' ? { left_on: today() } : {}) }).eq('id', member.id)
     setBusy(false)
     if (error) return setErr(errMsg(error))
     onDone()

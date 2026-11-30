@@ -21,6 +21,57 @@ export const POS_ORDER = ['GK', 'D', 'M', 'F']
 export const CODE_LABEL: Record<string, string> = {
   A: 'Absent', I: 'Injured', JA: 'Justified absence', M: 'Match', SM: 'School match', S: 'Suspended', SI: 'Sick', PT: 'Physical tests', TM: 'Team meeting', '*': 'Video analysis',
 }
+
+/** How a code in the presence sheets counts. The same classes as the database's attendance_class(). */
+export type AttClass = 'present' | 'other_team' | 'match' | 'selection' | 'medical' | 'excused' | 'unexcused' | 'discipline' | 'not_expected' | 'unknown'
+export interface AttCode { code: string; label: string; class: AttClass; sort: number }
+export const ATT_CLASS: Record<AttClass, { label: string; tone: string; counts: string }> = {
+  present: { label: 'With the team', tone: 'bg-info-soft text-info', counts: 'Counts as attended' },
+  other_team: { label: 'With another Tony team', tone: 'bg-info text-white', counts: 'Counts as attended' },
+  match: { label: 'Match day', tone: 'bg-ink text-neon', counts: 'Counts as attended' },
+  selection: { label: 'National team or selection', tone: 'bg-neon text-ink', counts: 'Not counted: he was not expected at training' },
+  medical: { label: 'Injured or sick', tone: 'bg-warn text-white', counts: 'Counts as missed, with a reason' },
+  excused: { label: 'Excused', tone: 'bg-black/15 text-text', counts: 'Counts as missed, with a reason' },
+  unexcused: { label: 'Absent', tone: 'bg-danger text-white', counts: 'Counts as missed, without a reason' },
+  discipline: { label: 'Suspended or excluded', tone: 'bg-royal text-white', counts: 'Counts as missed' },
+  not_expected: { label: 'Not expected', tone: 'bg-black/5 text-muted', counts: 'Not counted' },
+  unknown: { label: 'Code not known yet', tone: 'border border-dashed border-warn text-warn', counts: 'Not counted until someone says what it means (Review)' },
+}
+const ATTENDED: AttClass[] = ['present', 'other_team', 'match']
+const EXPECTED: AttClass[] = [...ATTENDED, 'medical', 'excused', 'unexcused', 'discipline']
+// the key a code is filed under: "u-20" → "U20", "si2" → "SI", "*9" → "*" (matches "NT1"; leaves "U17" as it is)
+const TRAILING_DIGITS = /\d+$/
+const TEAM_CODE = /^U-?(\d\d)$/
+export const codeKey = (raw: string | null | undefined) => {
+  const c = (raw ?? '').trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  if (!c) return null
+  const team = TEAM_CODE.exec(c)
+  if (team) return `U${team[1]}`
+  return c.startsWith('*') ? '*' : c.replace(TRAILING_DIGITS, '') || c
+}
+
+/** The project's attendance codes, as the sheets' own legends define them. */
+export function useAttendanceCodes() {
+  const [codes, setCodes] = useState<AttCode[]>([])
+  useEffect(() => {
+    let on = true
+    supabase.from('attendance_codes').select('code, label, class, sort').order('sort').then(({ data }) => { if (on) setCodes((data as AttCode[]) ?? []) })
+    return () => { on = false }
+  }, [])
+  return useMemo(() => {
+    const by = new Map(codes.map(c => [c.code, c]))
+    const classOf = (code: string | null | undefined, minutes?: number | null): AttClass | null => {
+      if ((minutes ?? 0) > 0) return 'present'
+      const k = codeKey(code)
+      if (!k) return null
+      return TEAM_CODE.test(k) ? 'other_team' : by.get(k)?.class ?? 'unknown'
+    }
+    const labelOf = (code: string) => { const k = codeKey(code) ?? code; return TEAM_CODE.test(k) ? `With the ${k}` : by.get(k)?.label ?? CODE_LABEL[k] ?? 'Not known yet' }
+    const toneOf = (code: string) => ATT_CLASS[classOf(code) ?? 'unknown'].tone
+    const tipOf = (code: string) => `${labelOf(code)} · ${ATT_CLASS[classOf(code) ?? 'unknown'].counts}`
+    return { codes, classOf, labelOf, toneOf, tipOf, attended: (c: AttClass | null) => !!c && ATTENDED.includes(c), expected: (c: AttClass | null) => !!c && EXPECTED.includes(c) }
+  }, [codes])
+}
 export const METRIC_LABEL: Record<Metric, [string, string]> = {
   sprint_10m: ['Sprint 10 m', 's'], sprint_20m: ['Sprint 20 m', 's'], sprint_30m: ['Sprint 30 m', 's'], weight_kg: ['Weight', 'kg'], height_cm: ['Height', 'cm'], foot_cm: ['Foot length', 'cm'], shoe_size: ['Foot size', 'EU'], hand_size: ['Hand size', ''],
   cj_cm: ['Counter jump', 'cm'], yoyo_m: ['Yo-yo test', 'm'], other: ['Other', ''],
