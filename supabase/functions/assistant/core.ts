@@ -249,8 +249,12 @@ export async function answer({ db, key, history, send }: { db: Db; key: string; 
 
   const started = Date.now()
   const run: Run = { queries: 0, tables: 0, send, db }
-  const usage = { in: 0, out: 0, cached: 0 }
-  const log = (ok: boolean, steps: number, error?: string) => db.from('assistant_log').insert({ question: question.slice(0, QUESTION_CHARS), model: MODEL, steps, queries: run.queries, ms: Date.now() - started, tokens_in: usage.in, tokens_out: usage.out, ok, error: error?.slice(0, ERROR_CHARS) ?? null })
+  const usage = { in: 0, out: 0, cached: 0, fresh: 0, written: 0 }
+  // what the question took is written twice: in the log of questions, and in the count of what the AI costs
+  const log = async (ok: boolean, steps: number, error?: string) => {
+    await db.from('assistant_log').insert({ question: question.slice(0, QUESTION_CHARS), model: MODEL, steps, queries: run.queries, ms: Date.now() - started, tokens_in: usage.in, tokens_out: usage.out, ok, error: error?.slice(0, ERROR_CHARS) ?? null })
+    await db.rpc('ai_usage_add', { p_source: 'assistant', p_model: MODEL, p_input: usage.fresh, p_cache_write: usage.written, p_cache_read: usage.cached, p_output: usage.out })
+  }
   const messages: unknown[] = [...history]
   let asked = false           // the model was asked once to write the answer it left out
   const trace: string[] = []  // how each model call ended and what it held, for looking into a strange answer
@@ -268,6 +272,8 @@ export async function answer({ db, key, history, send }: { db: Db; key: string; 
       usage.in += (out.usage?.input_tokens ?? 0) + (out.usage?.cache_read_input_tokens ?? 0) + (out.usage?.cache_creation_input_tokens ?? 0)
       usage.out += out.usage?.output_tokens ?? 0
       usage.cached += out.usage?.cache_read_input_tokens ?? 0
+      usage.fresh += out.usage?.input_tokens ?? 0
+      usage.written += out.usage?.cache_creation_input_tokens ?? 0
       messages.push({ role: 'assistant', content: out.content })
       const calls = out.content.filter(b => b.type === 'tool_use')
       const text = out.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim()

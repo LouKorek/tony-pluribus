@@ -161,8 +161,9 @@ export const STAFF_TOURS: TourMap = {
     { title: 'An analyst at your side', body: 'The assistant knows the programme\'s data and this application. It reads only what you may see and never changes anything.' },
     { target: 'suggestions', title: 'Four kinds of help', body: 'Keep ahead (what needs attention, contradictions, contracts), reports you download as Excel or PDF, questions about why a number is what it is, and how to do something in Tony Next. Click one to try, or write your own in any language.' },
     { target: 'ask', title: 'Ask', body: 'Write a question, ask for a report ("as a table"), or ask how to do something. Enter sends, Shift+Enter starts a new line. While it works you see each step it takes.' },
-    { target: 'chat', title: 'The answer', body: 'A short answer first, then tables you can sort and download, charts, and links: a player\'s name opens his card, a screen name takes you there. Buttons under the answer offer the next questions.' },
+    { target: 'chat', title: 'The answer', body: 'A short answer first, then key figures, tables you can sort and download, charts, and links: a player\'s name opens his card, a screen name takes you there. Buttons under the answer offer the next questions. Copy takes an answer, a table or a chart elsewhere: the text is ready for WhatsApp, a table pastes as a table into a document or a mail, a chart is copied as a picture.' },
     { target: 'page-actions', title: 'Your conversations', body: 'Conversations are kept for you only. Reopen one to go on where you stopped, or start a new one.' },
+    { target: 'ai-use', title: 'What the AI costs', body: 'For the owner and the admins: what the assistant and the reading of documents cost since the month began, what is left of the amount you set, and where the month is heading. You hear at 80% and when the amount is passed.' },
   ],
   sync: [
     { target: 'sync-status', title: 'Connection', body: 'Whether Tony Next is connected to the SharePoint Talent folder, and when it last read it.' },

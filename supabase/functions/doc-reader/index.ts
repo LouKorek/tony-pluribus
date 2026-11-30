@@ -109,6 +109,8 @@ async function readOne(db: Db, d: Pending, tok: string, driveId: string, key: st
       throw why ? new Paused(why) : new Error(`The AI service answered ${ai.status}: ${said}`)
     }
     const out = await ai.json()
+    const used = (out.usage ?? {}) as Record<string, number>
+    await db.rpc('ai_usage_add', { p_source: 'documents', p_model: MODEL, p_input: used.input_tokens ?? 0, p_cache_write: used.cache_creation_input_tokens ?? 0, p_cache_read: used.cache_read_input_tokens ?? 0, p_output: used.output_tokens ?? 0, p_project: d.project_id })
     const text = (out.content as { type: string; text?: string }[]).filter(b => b.type === 'text').map(b => b.text).join('')
     const found = JSON_OBJECT.exec(text)
     if (!found) {

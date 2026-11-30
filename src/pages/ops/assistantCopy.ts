@@ -13,7 +13,7 @@ export interface FiguresBlock { type: 'figures'; id: string; title: string | nul
 export type Block = TableBlock | ChartBlock | FiguresBlock
 
 const ROWS_IN_CHAT = 40        // rows of a table written out for a chat; a longer one is said to continue
-const PICTURE = { width: 720, pad: 20, title: 20, note: 13, small: 12, scale: 2, titleChars: 60, noteChars: 96 }
+const PICTURE = { width: 720, pad: 20, title: 20, note: 13, noteLine: 17, noteLines: 2, small: 12, scale: 2, titleChars: 60, noteChars: 92 }
 const INK = '#111111'
 const GREY = '#666666'
 const RTL = /[֐-ࣿ]/  // Hebrew and Arabic letters: the line starts at the right
@@ -25,10 +25,34 @@ export const LIST_ITEM = /^\s*([-*•]|\d+[.)])\s+/          // "- item", "2. it
 const NUMBERED = /^\s*(\d+)[.)]\s+/
 export const HEADING = /^#{1,4}\s+/                        // "### Title"
 
+export interface Part { kind: 'heading' | 'bullets' | 'steps' | 'text'; lines: string[] }
+/** An answer as its parts, in order: a heading, a list of bullets, numbered steps, or a paragraph. A list may follow a heading or a sentence with no empty line between them. */
+export function partsOf(markdown: string): Part[] {
+  const parts: Part[] = []
+  let open: Part | null = null
+  markdown.split('\n').forEach(raw => {
+    const line = raw.trimEnd()
+    if (!line.trim()) { open = null; return }
+    if (HEADING.test(line)) { parts.push({ kind: 'heading', lines: [line.replace(HEADING, '')] }); open = null; return }
+    const kind: Part['kind'] = NUMBERED.test(line) ? 'steps' : LIST_ITEM.test(line) ? 'bullets' : 'text'
+    if (!open || open.kind !== kind) { open = { kind, lines: [] }; parts.push(open) }
+    open.lines.push(kind === 'text' ? line : line.replace(LIST_ITEM, ''))
+  })
+  return parts
+}
+
 export const fmt = (v: Cell | undefined): string => (typeof v === 'number' ? v.toLocaleString('en-GB', { maximumFractionDigits: 2 }) : v ?? '')
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 const star = (s: string) => (s.trim() ? `*${s.trim()}*` : '')
+/** words laid out on lines of at most `width` characters; what does not fit on `most` lines ends with … */
+function wrap(s: string, width: number, most: number): string[] {
+  const lines = s.trim().split(/\s+/).reduce<string[]>((done, word) => {
+    const last = done[done.length - 1]
+    return last !== undefined && (last + ' ' + word).length <= width ? [...done.slice(0, -1), last + ' ' + word] : [...done, word]
+  }, [])
+  return lines.length <= most ? lines : [...lines.slice(0, most - 1), cut(lines.slice(most - 1).join(' '), width)]
+}
 
 // ───────── for a chat ─────────
 const chatInline = (s: string) => s.split(INLINE).map(p => {
@@ -85,15 +109,12 @@ const htmlInline = (s: string, origin: string) => s.split(INLINE).map(p => {
 }).join('')
 
 export function richHtml(markdown: string, origin: string): string {
-  return markdown.split(/\n{2,}/).map(b => {
-    const lines = b.split('\n').filter(l => l.trim())
-    if (!lines.length) return ''
-    if (lines.every(l => LIST_ITEM.test(l))) {
-      const tag = NUMBERED.test(lines[0]) ? 'ol' : 'ul'
-      return `<${tag}>${lines.map(l => `<li>${htmlInline(l.replace(LIST_ITEM, ''), origin)}</li>`).join('')}</${tag}>`
-    }
-    if (HEADING.test(lines[0])) return `<h3>${htmlInline(lines[0].replace(HEADING, ''), origin)}</h3>${lines.length > 1 ? `<p>${lines.slice(1).map(l => htmlInline(l, origin)).join('<br>')}</p>` : ''}`
-    return `<p>${lines.map(l => htmlInline(l, origin)).join('<br>')}</p>`
+  return partsOf(markdown).map(p => {
+    const lines = p.lines.map(l => htmlInline(l, origin))
+    if (p.kind === 'heading') return `<h3>${lines[0]}</h3>`
+    if (p.kind === 'text') return `<p>${lines.join('<br>')}</p>`
+    const tag = p.kind === 'steps' ? 'ol' : 'ul'
+    return `<${tag}>${lines.map(l => `<li>${l}</li>`).join('')}</${tag}>`
   }).join('')
 }
 
@@ -134,7 +155,8 @@ export function chartPicture(svg: SVGSVGElement, block: ChartBlock, colors: stri
   const rtl = RTL.test(block.title)
   const text = (s: string, y: number, size: number, fill: string, weight = 400) =>
     `<text x="${rtl ? width - pad : pad}" y="${y}" font-size="${size}" font-weight="${weight}" fill="${fill}"${rtl ? ' direction="rtl"' : ''}>${esc(s)}</text>`
-  const top = pad + PICTURE.title + (block.note ? PICTURE.note + 10 : 0) + 12
+  const notes = block.note ? wrap(block.note, PICTURE.noteChars, PICTURE.noteLines) : []
+  const top = pad + PICTURE.title + notes.length * PICTURE.noteLine + 14
   const legend = block.series.length > 1
   const legendY = top + chartHeight + 20
   const height = legendY + (legend ? 22 : 0) + PICTURE.small + pad - 6
@@ -151,7 +173,7 @@ export function chartPicture(svg: SVGSVGElement, block: ChartBlock, colors: stri
   const markup = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" style="color:${INK}">`
     + `<rect width="${width}" height="${height}" fill="#ffffff"/>`
     + text(cut(block.title, PICTURE.titleChars), pad + PICTURE.title - 3, PICTURE.title, INK, 700)
-    + (block.note ? text(cut(block.note, PICTURE.noteChars), pad + PICTURE.title + PICTURE.note + 6, PICTURE.note, GREY) : '')
+    + notes.map((line, i) => text(line, pad + PICTURE.title + 4 + (i + 1) * PICTURE.noteLine, PICTURE.note, GREY)).join('')
     + new XMLSerializer().serializeToString(drawing) + keys
     + `<text x="${width - pad}" y="${height - pad + 6}" font-size="${PICTURE.small}" fill="${GREY}" text-anchor="end">Tony Next · ${day}</text></svg>`
   return { markup, width, height }

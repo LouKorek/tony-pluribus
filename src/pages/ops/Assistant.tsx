@@ -5,9 +5,10 @@ import { supabase, SUPABASE_KEY, SUPABASE_URL } from '../../lib/supabase'
 import { useAuth, isAdmin } from '../../lib/auth'
 import { Alert, Button, Card, PageHeader, Stat, cx } from '../../components/ui'
 import { PlayerDrawer } from '../scouting/Players'
+import { AiUse } from './AiUse'
 import { downloadExcel, openPrint, type ExportBrand } from '../insights/export'
 import type { ReportData } from '../insights/reports'
-import { HEADING, INLINE, LINK, LIST_ITEM, answerChat, answerHtml, blockChat, blockHtml, canSharePicture, chartPicture, copyBoth, copyPicture, fmt, pictureBlob, sharePicture, type Block, type ChartBlock, type FiguresBlock, type TableBlock } from './assistantCopy'
+import { INLINE, LINK, answerChat, answerHtml, blockChat, blockHtml, canSharePicture, chartPicture, copyBoth, copyPicture, fmt, partsOf, pictureBlob, sharePicture, type Block, type ChartBlock, type FiguresBlock, type TableBlock } from './assistantCopy'
 
 interface Usage { queries: number; seconds: number; model: string }
 interface Msg { role: 'user' | 'assistant'; content: string; blocks?: Block[]; followups?: string[]; usage?: Usage }
@@ -24,8 +25,9 @@ const ROWS_SHOWN = 25
 const ROWS_KEPT = 300        // rows of a table kept with the conversation; the full table is built again on request
 const TITLE_CHARS = 70
 const SERIES_COLORS = ['var(--color-ink, #000)', 'var(--color-royal, #004179)', 'var(--color-good, #006144)', 'var(--color-warn, #b45309)']
-const CHART = { width: 640, height: 240, left: 44, bottom: 46, top: 12, right: 8, ticks: 4, labelChars: 12, barGap: 0.25 }
-const RANK = { row: 26, label: 190, value: 64, pad: 8, bar: 16, labelChars: 28 }  // a ranking: one horizontal bar a row, its full label beside it
+const CHART = { width: 640, height: 240, left: 44, bottom: 46, top: 20, right: 8, ticks: 4, labelChars: 12, barGap: 0.25, barMax: 64, flatUpTo: 8, charWidth: 6, valuesUpTo: 16 }
+const TICK_STEPS = [1, 2, 2.5, 5, 10]  // an axis ends on a round number: 97 becomes 100, in steps of 25
+const RANK = { row: 26, label: 250, value: 64, pad: 8, bar: 16, labelChars: 38 }  // a ranking: one horizontal bar a row, its full label beside it
 const COPIED_MS = 1800
 
 /** What the server needs of an earlier answer: its words, and which tables it showed. */
@@ -43,16 +45,11 @@ function Rich({ text, onPlayer }: { text: string; onPlayer: (id: string) => void
     if (to.startsWith('/')) return <Link key={i} to={to} className="font-semibold text-royal underline decoration-royal/30 underline-offset-2 hover:decoration-royal">{label}</Link>
     return <a key={i} href={to} target="_blank" rel="noreferrer" className="font-semibold text-royal underline">{label}</a>
   })
-  return <>{text.split(/\n{2,}/).map((b, i) => {
-    const lines = b.split('\n').filter(l => l.trim())
-    if (!lines.length) return null
-    if (lines.every(l => LIST_ITEM.test(l))) {
-      const numbered = /^\s*\d/.test(lines[0])
-      const items = lines.map((l, j) => <li key={j}>{inline(l.replace(LIST_ITEM, ''))}</li>)
-      return numbered ? <ol key={i} className="my-1.5 list-decimal space-y-1 ps-5">{items}</ol> : <ul key={i} className="my-1.5 list-disc space-y-1 ps-5">{items}</ul>
-    }
-    if (HEADING.test(lines[0])) return <div key={i} className="my-1.5"><div className="mt-2 font-display text-base font-semibold">{inline(lines[0].replace(HEADING, ''))}</div>{lines.length > 1 && <p className="whitespace-pre-line">{inline(lines.slice(1).join('\n'))}</p>}</div>
-    return <p key={i} className="my-1.5 whitespace-pre-line">{inline(lines.join('\n'))}</p>
+  return <>{partsOf(text).map((p, i) => {
+    if (p.kind === 'heading') return <div key={i} className="mb-1 mt-3 font-display text-base font-semibold first:mt-1">{inline(p.lines[0])}</div>
+    if (p.kind === 'text') return <p key={i} className="my-1.5 whitespace-pre-line">{inline(p.lines.join('\n'))}</p>
+    const items = p.lines.map((l, j) => <li key={j}>{inline(l)}</li>)
+    return p.kind === 'steps' ? <ol key={i} className="my-1.5 list-decimal space-y-1 ps-5">{items}</ol> : <ul key={i} className="my-1.5 list-disc space-y-1 ps-5">{items}</ul>
   })}</>
 }
 
@@ -130,10 +127,17 @@ function ChartView({ block }: { block: ChartBlock }) {
   const n = block.labels.length
   const height = rank ? RANK.pad * 2 + n * RANK.row : CHART.height
   const w = width - left - right, h = height - top - bottom
-  const max = Math.max(1, ...block.series.flatMap(s => s.values))
+  const most = Math.max(1, ...block.series.flatMap(s => s.values))
+  const power = 10 ** Math.floor(Math.log10(most / ticks))
+  const max = rank ? most : (TICK_STEPS.map(m => m * power).find(t => t >= most / ticks) ?? 10 * power) * ticks
   const step = w / Math.max(1, n)
   const y = (v: number) => top + h - (v / max) * h
   const every = Math.ceil(n / 16)
+  const flat = n <= CHART.flatUpTo                                  // few labels: written straight, under their bar
+  const chars = flat ? Math.max(CHART.labelChars, Math.floor(step / CHART.charWidth)) : CHART.labelChars
+  const values = n * block.series.length <= CHART.valuesUpTo        // few marks: each carries its figure
+  const bw = Math.min((step * (1 - CHART.barGap)) / block.series.length, CHART.barMax)
+  const barX = (i: number, si: number) => left + i * step + (step - bw * block.series.length) / 2 + si * bw
   const picture = () => { if (!drawing.current) throw new Error('No chart'); return pictureBlob(chartPicture(drawing.current, block, SERIES_COLORS)) }
   return (
     <div className="my-3 rounded-xl border border-line bg-card p-3" dir="ltr">
@@ -158,15 +162,18 @@ function ChartView({ block }: { block: ChartBlock }) {
         }) : <>
           {Array.from({ length: ticks + 1 }, (_, i) => (max / ticks) * i).map(t => (
             <g key={t}><line x1={left} x2={width - right} y1={y(t)} y2={y(t)} stroke="currentColor" opacity={0.08} />
-              <text x={left - 6} y={y(t) + 3} textAnchor="end" fontSize={10} fill="currentColor" opacity={0.55}>{Math.round(t).toLocaleString()}</text></g>))}
-          {block.kind === 'bar' ? block.series.map((s, si) => s.values.map((v, i) => {
-            const bw = (step * (1 - CHART.barGap)) / block.series.length
-            return <rect key={`${si}-${i}`} x={left + i * step + (step * CHART.barGap) / 2 + si * bw} y={y(v)} width={Math.max(1, bw - 1)} height={top + h - y(v)} rx={2} fill={SERIES_COLORS[si % SERIES_COLORS.length]}><title>{`${block.labels[i]} · ${s.label}: ${v.toLocaleString()}`}</title></rect>
-          })) : block.series.map((s, si) => (
+              <text x={left - 6} y={y(t) + 3} textAnchor="end" fontSize={10} fill="currentColor" opacity={0.55}>{t.toLocaleString('en-GB', { maximumFractionDigits: 2 })}</text></g>))}
+          {block.kind === 'bar' ? block.series.map((s, si) => s.values.map((v, i) => (
+            <g key={`${si}-${i}`}>
+              <rect x={barX(i, si)} y={y(v)} width={Math.max(1, bw - 1)} height={top + h - y(v)} rx={2} fill={SERIES_COLORS[si % SERIES_COLORS.length]}><title>{`${block.labels[i]} · ${s.label}: ${v.toLocaleString()}`}</title></rect>
+              {values && <text x={barX(i, si) + (bw - 1) / 2} y={y(v) - 4} textAnchor="middle" fontSize={10} fontWeight={600} fill="currentColor">{v.toLocaleString('en-GB', { maximumFractionDigits: 2 })}</text>}
+            </g>
+          ))) : block.series.map((s, si) => (
             <g key={si}><polyline fill="none" stroke={SERIES_COLORS[si % SERIES_COLORS.length]} strokeWidth={2} points={s.values.map((v, i) => `${left + i * step + step / 2},${y(v)}`).join(' ')} />
-              {s.values.map((v, i) => <circle key={i} cx={left + i * step + step / 2} cy={y(v)} r={3} fill={SERIES_COLORS[si % SERIES_COLORS.length]}><title>{`${block.labels[i]} · ${s.label}: ${v.toLocaleString()}`}</title></circle>)}</g>))}
+              {s.values.map((v, i) => <g key={i}><circle cx={left + i * step + step / 2} cy={y(v)} r={3} fill={SERIES_COLORS[si % SERIES_COLORS.length]}><title>{`${block.labels[i]} · ${s.label}: ${v.toLocaleString()}`}</title></circle>
+                {values && <text x={left + i * step + step / 2} y={y(v) - 7} textAnchor="middle" fontSize={10} fontWeight={600} fill="currentColor">{v.toLocaleString('en-GB', { maximumFractionDigits: 2 })}</text>}</g>)}</g>))}
           {block.labels.map((l, i) => i % every === 0 && (
-            <text key={i} x={left + i * step + step / 2} y={height - bottom + 14} textAnchor="end" fontSize={10} fill="currentColor" opacity={0.7} transform={`rotate(-30 ${left + i * step + step / 2} ${height - bottom + 14})`}>{l.length > CHART.labelChars ? l.slice(0, CHART.labelChars - 1) + '…' : l}</text>))}
+            <text key={i} x={left + i * step + step / 2} y={height - bottom + 14} textAnchor={flat ? 'middle' : 'end'} fontSize={10} fill="currentColor" opacity={0.7} transform={flat ? undefined : `rotate(-30 ${left + i * step + step / 2} ${height - bottom + 14})`}>{l.length > chars ? l.slice(0, chars - 1) + '…' : l}</text>))}
         </>}
       </svg>
       {block.series.length > 1 && !rank && <div className="mt-1 flex flex-wrap gap-3 text-xs text-muted">{block.series.map((s, si) => <span key={s.label} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: SERIES_COLORS[si % SERIES_COLORS.length] }} />{s.label}</span>)}</div>}
@@ -286,7 +293,7 @@ export default function AssistantPage() {
     <div className="flex h-[calc(100vh-9rem)] min-h-[560px] flex-col">
       <PageHeader eyebrow="Tony Next" title="AI assistant"
         description="An analyst that knows the programme's data and this application. Ask in any language. It reads what you may see, nothing more, and never changes anything."
-        actions={<><Button variant="ghost" onClick={() => setShowThreads(s => !s)}><History size={15} /> Conversations{threads.length ? ` (${threads.length})` : ''}</Button>{msgs.length > 0 && <Button onClick={fresh}><Plus size={15} /> New</Button>}</>} />
+        actions={<>{isAdmin(profile) && <AiUse />}<Button variant="ghost" onClick={() => setShowThreads(s => !s)}><History size={15} /> Conversations{threads.length ? ` (${threads.length})` : ''}</Button>{msgs.length > 0 && <Button onClick={fresh}><Plus size={15} /> New</Button>}</>} />
       {setup && (
         <div className="mb-4"><Alert tone="info">
           <b>The assistant is not switched on yet.</b>{isAdmin(profile) ? <> It needs a key from Anthropic: in Supabase open <i>Edge Functions → Secrets</i> and add <code>ANTHROPIC_API_KEY</code>.</> : <> Ask an admin to switch it on.</>}
