@@ -20,7 +20,9 @@ export default function HomeScreen() {
   const invites = pendingInvites(squad)
   const campsWithRoom = camps.filter(c => eligibleFor(c, squad, groups).some(e => !e.already)).length
   const first = preview ? t('coachWord') : (profile?.full_name || profile?.username || '').split(' ')[0]
-  const active = squad.filter(p => p.squad_status === 'active')
+  // the server says who is active: kept by the coach or at a camp of the season, and not in a Tony squad
+  const active = squad.filter(p => (p as typeof p & { active?: boolean }).active ?? p.squad_status === 'active')
+  const figuresSeason = (standing as (typeof standing & { season?: string | null }) | null)?.season
   const noPhoto = active.filter(p => !p.photo_path).length
   const today = kigaliToday()
   const weekAgo = daysAgo(7)
@@ -58,7 +60,7 @@ export default function HomeScreen() {
       <div className="mt-6 grid grid-cols-2 gap-3" data-tour="coach-stats">
         <MiniStat label={t('activeTeam')} value={active.length} onClick={() => nav('/team')} />
         <MiniStat label={t('sessions30')} value={sessions30} onClick={() => nav('/team?tab=training')} />
-        <MiniStat label={t('selected')} value={standing?.selected ?? 0} accent sub={`${standing?.submitted ?? 0} ${t('submittedN')}`} />
+        <MiniStat label={`${t('selected')}${figuresSeason ? ` ${figuresSeason.replace('-20', '/')}` : ''}`} value={standing?.selected ?? 0} accent sub={`${standing?.submitted ?? 0} ${t('submittedN')}`} />
         <MiniStat label={t('nextCamp')} value={next?.booking?.day_date ? new Date(next.booking.day_date + 'T00:00:00').getDate() : next?.starts_on ? new Date(next.starts_on + 'T00:00:00').getDate() : '—'}
           sub={next ? `${next.booking?.day_date ? F.month(next.booking.day_date) + ' · ' : next.starts_on ? F.month(next.starts_on) + ' · ' : ''}${next.name}` : t('noOpenCamps')} onClick={() => nav('/schedule')} />
       </div>

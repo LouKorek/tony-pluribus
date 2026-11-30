@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowUpRight, Check, Megaphone, Pencil, Plus, Trash2, UserPl
 import { supabase, errMsg } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import {
-  useRefData, STAGE_LABEL, PSTATUS_LABEL, DECISION_LABEL, OBS, POSITIONS, fmtRange, fullName, ageGroupFor,
+  useRefData, useSeasonGroups, STAGE_LABEL, PSTATUS_LABEL, DECISION_LABEL, OBS, POSITIONS, fmtRange, fullName, ageGroupFor,
   type Camp, type Decision, type Participant, type Player, type PStatus, type Stage,
 } from '../../lib/scouting'
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, SearchInput, Segmented, Select, Spinner, Th, cx, useDebounced } from '../../components/ui'
@@ -22,6 +22,7 @@ export default function CampSheet() {
   const { can, inRegion } = useAuth()
   const ref = useRefData()
   const [camp, setCamp] = useState<Camp | null>(null)
+  const seasonGroups = useSeasonGroups(camp?.season_id)
   const [rows, setRows] = useState<Row[] | null>(null)
   const [group, setGroup] = useState('all')
   const [q, setQ] = useState('')
@@ -138,7 +139,7 @@ export default function CampSheet() {
                 <Th>Player</Th><Th>Year</Th><Th>Academy</Th><Th>Group</Th><Th>Attendance</Th><Th>10m (s)</Th><Th>20m (s)</Th><Th>CJ (cm)</Th><Th>OBS</Th><Th>Decision</Th><Th>GK</Th><Th>A</Th><Th>Position</Th>{camp.stage !== 'district' && <Th>Team</Th>}<Th>Comment</Th><Th>Message to coach</Th><Th />
               </tr></thead>
               <tbody>{shown.map(r => {
-                const outOfAge = r.player.birth_year && !ageGroupFor(r.player.birth_year, ref.groups)
+                const outOfAge = r.player.birth_year && seasonGroups && !ageGroupFor(r.player.birth_year, seasonGroups)
                 return (
                   <tr key={r.id} className={cx('border-b border-line last:border-0', r.decision === 'selected' ? 'bg-good-soft/50' : r.decision === 'see_again' ? 'bg-warn-soft/40' : r.status === 'absent' ? 'bg-black/[.03] text-muted' : '')}>
                     <td className="px-3 py-1.5">
@@ -150,7 +151,7 @@ export default function CampSheet() {
                     <td className="max-w-[180px] truncate px-3 py-1.5 text-muted" title={ref.academy(r.player.academy_id)?.name}>{ref.academy(r.player.academy_id)?.name ?? '—'}</td>
                     <td className="px-3 py-1.5">
                       <select disabled={!canEdit} value={r.age_group ?? ''} onChange={e => patch(r.id, { age_group: e.target.value || null })} className="h-8 rounded-md border border-line-2 bg-card px-1.5 text-sm">
-                        <option value="">—</option>{ref.groups.map(g => <option key={g.code}>{g.code}</option>)}
+                        <option value="">—</option>{(seasonGroups ?? []).map(g => <option key={g.code}>{g.code}</option>)}
                       </select>
                     </td>
                     <td className="px-3 py-1.5">
@@ -238,6 +239,7 @@ function TextCell({ v, onSave, w, placeholder, disabled, list }: { v: string | n
 function AddPlayerModal({ camp, existing, onClose, onAdded }: { camp: Camp; existing: Set<string>; onClose: () => void; onAdded: () => void }) {
   const { project } = useAuth()
   const ref = useRefData()
+  const seasonGroups = useSeasonGroups(camp.season_id) ?? []
   const [tab, setTab] = useState<'find' | 'new'>('find')
   const [q, setQ] = useState('')
   const dq = useDebounced(q)
@@ -316,7 +318,7 @@ function AddPlayerModal({ camp, existing, onClose, onAdded }: { camp: Camp; exis
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="First name" required><Input value={f.first_name} onChange={e => setF({ ...f, first_name: e.target.value })} /></Field>
             <Field label="Last name" required><Input value={f.last_name} onChange={e => setF({ ...f, last_name: e.target.value })} /></Field>
-            <Field label="Birth year" required hint={f.birth_year ? (ageGroupFor(parseInt(f.birth_year), ref.groups) ?? 'Outside this season’s age groups') : undefined}>
+            <Field label="Birth year" required hint={f.birth_year ? (ageGroupFor(parseInt(f.birth_year), seasonGroups) ?? 'Outside this season’s age groups') : undefined}>
               <Input type="number" inputMode="numeric" value={f.birth_year} onChange={e => setF({ ...f, birth_year: e.target.value })} placeholder="2014" />
             </Field>
           </div>

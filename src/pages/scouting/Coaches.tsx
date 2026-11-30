@@ -12,6 +12,8 @@ interface Row {
   id: string; name: string; username: string; phone: string | null; status: string; last_seen_at: string | null; created_at: string
   academy_id: string | null; academy: string | null; district: string | null; region: string | null; region_id: string | null; programme_status: string | null
   players: number; sessions_30d: number; submitted: number; selected: number; points: number; season_points: number; level: string | null; review: number | null; reviews: number
+  /** the scouting season of submitted and selected: the current one once it has camps, until then the newest with camps */
+  figures_season: string | null
 }
 interface Detail {
   points: number; season_points: number; level: { code: string; label: string; min_points: number; next: { label: string; min_points: number } | null } | null
@@ -62,6 +64,7 @@ export default function CoachesPage() {
   }, [rows, q, region, prog, sort])
 
   const active = rows?.filter(r => r.status === 'active') ?? []
+  const fs = rows?.[0]?.figures_season ? ` ${rows[0].figures_season.replace('-20', '/')}` : ''
   const seen7 = active.filter(r => r.last_seen_at && Date.now() - new Date(r.last_seen_at).getTime() < 7 * 86400000).length
   const logging = active.filter(r => r.sessions_30d > 0).length
   const reviewed = active.filter(r => r.reviews > 0).length
@@ -97,7 +100,7 @@ export default function CoachesPage() {
           {list.length === 0 ? <Empty icon={<Users2 size={20} />} title="No coaches match">Change the filters or wait for coaches to sign up with the join link.</Empty> : (
             <table className="w-full text-sm">
               <thead className="border-b border-line bg-paper/60"><tr>
-                <Th>Coach</Th><Th>Academy</Th><Th>Status</Th><Th className="text-right">Players</Th><Th className="text-right">Training 30d</Th><Th className="text-right">Submitted</Th><Th className="text-right">Selected</Th><Th className="text-right">Season {pn.short}</Th><Th>Level</Th><Th>Review</Th><Th>Last seen</Th>
+                <Th>Coach</Th><Th>Academy</Th><Th>Status</Th><Th className="text-right">Active players</Th><Th className="text-right">Training 30d</Th><Th className="text-right">Submitted{fs}</Th><Th className="text-right">Selected{fs}</Th><Th className="text-right">Season {pn.short}</Th><Th>Level</Th><Th>Review</Th><Th>Last seen</Th>
               </tr></thead>
               <tbody className="divide-y divide-line">
                 {list.map(r => (
@@ -176,7 +179,7 @@ function CoachDrawer({ row, canEdit, onClose, onChanged }: { row: Row; canEdit: 
           {tab === 'overview' && (
             <div className="mt-4 space-y-5">
               <div className="grid grid-cols-4 gap-2 text-center">
-                {[['Players', row.players], ['Training 30d', row.sessions_30d], ['Submitted', row.submitted], ['Selected', row.selected]].map(([l, v]) => (
+                {[['Active players', row.players], ['Training 30d', row.sessions_30d], [`Submitted${row.figures_season ? ` ${row.figures_season.replace('-20', '/')}` : ''}`, row.submitted], [`Selected${row.figures_season ? ` ${row.figures_season.replace('-20', '/')}` : ''}`, row.selected]].map(([l, v]) => (
                   <div key={l as string} className="rounded-lg border border-line p-2"><div className="font-display text-xl font-semibold">{v}</div><div className="text-[11px] text-muted">{l}</div></div>
                 ))}
               </div>

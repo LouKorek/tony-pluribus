@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Dumbbell, FileText, Plus } from 'lucide-react'
 import { supabase, errMsg } from '../../lib/supabase'
+import { today } from '../../lib/day'
 import { useAuth } from '../../lib/auth'
 import { TeamBar, useFileLinks, useTeamSeason, useTeams, type TrainingPlan } from '../../lib/teams'
 import { Alert, Badge, Button, Card, DeleteButton, Empty, Field, Input, Modal, PageHeader, Spinner, Textarea } from '../../components/ui'
@@ -67,7 +68,7 @@ export default function TrainingPage() {
 }
 
 function PlanModal({ teamId, plan, next, onClose, onDone }: { teamId: string; plan: TrainingPlan | null; next: number; onClose: () => void; onDone: () => void }) {
-  const [f, setF] = useState({ day: plan?.day ?? new Date().toISOString().slice(0, 10), number: String(plan?.number ?? next), microcycle: plan?.microcycle ?? '', objective: plan?.objective ?? '', notes: plan?.notes ?? '' })
+  const [f, setF] = useState({ day: plan?.day ?? today(), number: String(plan?.number ?? next), microcycle: plan?.microcycle ?? '', objective: plan?.objective ?? '', notes: plan?.notes ?? '' })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   async function save() {

@@ -1,4 +1,5 @@
 import { supabase, type Academy, type AgeGroup, type District, type Region } from '../../lib/supabase'
+import { fetchAll } from '../../lib/paged'
 import {
   DECISION_LABEL, POOL_LABEL, POOL_ORDER, PSTATUS_LABEL, STAGE_LABEL, ageGroupFor, fmtDate, fmtRange, fullName,
   type Camp, type CampStats, type Decision, type Participant, type Player, type PoolStatus, type Stage,
@@ -39,15 +40,14 @@ async function must<T>(q: PromiseLike<{ data: T | null; error: { message: string
   return data as T
 }
 
-async function participants(campIds: string[]): Promise<PRow[]> {
+/** The camp rows of these camps, with the player; only the players of these academies when given. */
+async function participants(campIds: string[], academyIds?: string[]): Promise<PRow[]> {
   if (!campIds.length) return []
-  const out: PRow[] = []
-  for (let from = 0; ; from += 1000) {
-    const page = await must<PRow[]>(supabase.from('camp_participants').select('*, player:players(*)').in('camp_id', campIds).neq('status', 'removed').range(from, from + 999))
-    out.push(...page)
-    if (page.length < 1000) break
-  }
-  return out
+  return fetchAll<PRow>((from, to) => {
+    let q = supabase.from('camp_participants').select(academyIds ? '*, player:players!inner(*)' : '*, player:players(*)').in('camp_id', campIds).neq('status', 'removed')
+    if (academyIds) q = q.in('player.academy_id', academyIds)
+    return q.order('id').range(from, to).returns<PRow[]>()
+  })
 }
 
 export const REPORTS: ReportDef[] = [
@@ -136,13 +136,12 @@ export const REPORTS: ReportDef[] = [
     params: ['academy'], required: ['academy'],
     async load(p, ref) {
       const acs = (p.academy ?? []).map(id => ref.academy(id)).filter((a): a is NonNullable<typeof a> => !!a)
-      const players = await must<Player[]>(supabase.from('players').select('*').in('academy_id', acs.map(a => a.id)).is('merged_into', null))
+      const ids = acs.map(a => a.id)
+      const players = await fetchAll<Player>((from, to) => supabase.from('players').select('*').in('academy_id', ids).is('merged_into', null).order('id').range(from, to))
       const camps = await must<Camp[]>(supabase.from('camps').select('*').eq('season_id', p.season))
       const cmap = new Map(camps.map(c => [c.id, c]))
-      const rows = players.length ? (await must<Participant[]>(supabase.from('camp_participants').select('*').in('player_id', players.map(x => x.id)).neq('status', 'removed')))
-        .filter(r => cmap.has(r.camp_id)) : []
-      const pmap = new Map(players.map(x => [x.id, x]))
-      const list = rows.map(r => ({ r, pl: pmap.get(r.player_id)!, c: cmap.get(r.camp_id)! }))
+      const rows: PRow[] = await participants(camps.map(c => c.id), ids)
+      const list = rows.map(r => ({ r, pl: r.player, c: cmap.get(r.camp_id)! }))
         .sort((x, y) => x.pl.last_name.localeCompare(y.pl.last_name) || (x.c.starts_on ?? '').localeCompare(y.c.starts_on ?? ''))
       const one = acs.length === 1 ? acs[0] : null
       return {
@@ -179,7 +178,7 @@ export const REPORTS: ReportDef[] = [
         fileName: `Tony Academy register - ${ss(p.seasonLabel)}${p.region?.length ? ' - ' + regionNames(ref, p.region) : ''}`,
         title: 'Academy register',
         subtitle: `Scouting ${p.seasonLabel}${p.region?.length ? ` · ${regions.map(r => r.name).join(', ')}` : ' · all provinces'}`,
-        summary: [['Academies', ref.academies.filter(a => a.is_active && regions.some(r => r.id === ref.regionOf(a.district_id)?.id)).length], ['Visited', visits.filter(v => v.visit_date && regions.some(r => r.id === ref.regionOf(ref.academy(v.academy_id)?.district_id)?.id)).length]],
+        summary: [['Academies', ref.academies.filter(a => a.is_active && regions.some(r => r.id === ref.regionOf(a.district_id)?.id)).length], ['Visited', visits.filter(v => (v.visit_date || v.scouted) && regions.some(r => r.id === ref.regionOf(ref.academy(v.academy_id)?.district_id)?.id)).length]],
         columns: [
           { key: 'academy', label: 'Academy', width: 30 }, { key: 'district', label: 'District', width: 14 }, { key: 'contact', label: 'Contact', width: 20 },
           { key: 'phone', label: 'Phone', width: 14 }, { key: 'visit', label: 'Visit', width: 13 }, { key: 'seen', label: 'Seen', width: 7, align: 'right' },
@@ -202,7 +201,7 @@ export const REPORTS: ReportDef[] = [
     description: 'Every player of the season grouped by how far he came, with academy and province.',
     params: ['group', 'region'],
     async load(p, ref) {
-      const players = await must<Player[]>(supabase.rpc('season_players', { p_season: p.season }))
+      const players = await fetchAll<Player>((from, to) => supabase.rpc('season_players', { p_season: p.season }).order('id').range(from, to))
       const list = players.filter(x => (!p.group?.length || p.group.includes(ageGroupFor(x.birth_year, ref.groups) ?? '')) &&
         (!p.region?.length || p.region.includes(ref.regionOf(x.district_id ?? ref.academy(x.academy_id)?.district_id)?.id ?? '')))
       return {

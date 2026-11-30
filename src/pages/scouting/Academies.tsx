@@ -4,12 +4,15 @@ import { Link } from 'react-router-dom'
 import { supabase, errMsg, type Academy } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useRefData, fmtDate } from '../../lib/scouting'
+import { fetchAll } from '../../lib/paged'
 import { equipmentName } from '../../lib/equipment'
 import { Alert, Badge, Button, Card, Drawer, Empty, Field, Input, MultiSelect, PageHeader, SearchInput, Select, Spinner, Td, Textarea, Th, cx } from '../../components/ui'
 
 const PROGRAMME: [Academy['programme_status'], string][] = [['registered', 'Registered'], ['observed', 'Observed by Tony'], ['partner', 'Partner academy'], ['official', 'Official academy']]
 interface Activity { sessions_30d: number; sessions_90d: number; last_session: string | null; matches_90d: number; last_match: string | null; players: number; with_photo: number; staff: { name: string; role: string; phone: string | null }[]; equipment: { item: string; label: string | null; good: number; worn: number; needed: number; quantity: number; condition: string }[]; equipment_updated_at: string | null; coaches: { id: string; name: string; last_seen_at: string | null }[] }
 interface AcSeason { academy_id: string; season_id: string; visit_date: string | null; scouted: number | null; selected: number | null; obs: string | null; rating: string | null; status: string | null }
+/** Visited in a season: a visit date, or players seen by the scouts (the same on the dashboard). */
+const wasVisited = (s: AcSeason | undefined) => !!(s && (s.visit_date || s.scouted))
 
 export default function AcademiesPage() {
   const { seasons, scoutingSeason, can } = useAuth()
@@ -27,11 +30,7 @@ export default function AcademiesPage() {
   const ordered = useMemo(() => [...seasons].sort((a, b) => b.label.localeCompare(a.label)), [seasons])
   const [seasonId, setSeasonId] = useState('')
   const load = useCallback(async () => {
-    const all: AcSeason[] = []
-    for (let from = 0; ; from += 1000) {
-      const { data } = await supabase.from('academy_seasons').select('academy_id,season_id,visit_date,scouted,selected,obs,rating,status').range(from, from + 999)
-      all.push(...((data as AcSeason[]) ?? [])); if (!data || data.length < 1000) break
-    }
+    const all = await fetchAll<AcSeason>((from, to) => supabase.from('academy_seasons').select('academy_id,season_id,visit_date,scouted,selected,obs,rating,status').order('id').range(from, to))
     setRows(all)
     const { data: pr } = await supabase.from('profiles').select('academy_id').eq('role', 'coach').not('academy_id', 'is', null)
     const c: Record<string, number> = {}; (pr ?? []).forEach((p: { academy_id: string }) => { c[p.academy_id] = (c[p.academy_id] ?? 0) + 1 }); setCoaches(c)
@@ -57,13 +56,13 @@ export default function AcademiesPage() {
     const s = bySeason.get(a.id)
     if (show === 'active' && !a.is_active) return false
     if (show === 'inactive' && a.is_active) return false
-    if (show === 'visited' && !(s?.scouted)) return false
-    if (show === 'not_visited' && (s?.scouted || !a.is_active)) return false
+    if (show === 'visited' && !wasVisited(s)) return false
+    if (show === 'not_visited' && (wasVisited(s) || !a.is_active)) return false
     if (q && !`${a.name} ${a.contact_name ?? ''} ${a.contact_phone ?? ''} ${ref.district(a.district_id)?.name ?? ''}`.toLowerCase().includes(q.toLowerCase())) return false
     return true
   }).sort((a, b) => (ref.regionOf(a.district_id)?.sort ?? 9) - (ref.regionOf(b.district_id)?.sort ?? 9) || (ref.district(a.district_id)?.name ?? '').localeCompare(ref.district(b.district_id)?.name ?? '') || a.name.localeCompare(b.name))
 
-  const visited = ref.academies.filter(a => bySeason.get(a.id)?.scouted).length
+  const visited = ref.academies.filter(a => wasVisited(bySeason.get(a.id))).length
   const seen = [...bySeason.values()].reduce((s, r) => s + (r.scouted ?? 0), 0)
   const sel = [...bySeason.values()].reduce((s, r) => s + (r.selected ?? 0), 0)
   const seasonLabel = seasons.find(s => s.id === seasonId)?.label
@@ -180,7 +179,7 @@ function AcademyDrawer({ academy, history, canEdit, onClose, onSaved }: { academ
         </div>
         <Field label="Notes"><Textarea rows={2} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} disabled={!canEdit} /></Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Status in the programme" hint="The coach sees this in the portal.">
+          <Field label="Status in the programme" hint="Becomes Observed by itself once Tony visits the academy or it sends players to a camp. Partner and Official are set here. The coach sees it in the portal.">
             <Select value={f.programme_status} onChange={e => setF({ ...f, programme_status: e.target.value as Academy['programme_status'] })} disabled={!canEdit}>
               {PROGRAMME.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </Select>

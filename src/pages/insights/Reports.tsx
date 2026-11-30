@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { FileSpreadsheet, FileText, Loader2 } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
-import { STAGE_LABEL, fmtDate, useRefData, type Camp, type Stage } from '../../lib/scouting'
+import { STAGE_LABEL, fmtDate, useRefData, useSeasonGroups, type Camp, type Stage } from '../../lib/scouting'
 import { Alert, Button, Card, Empty, Field, MultiSelect, PageHeader, Select, cx } from '../../components/ui'
 import { REPORTS, type Params, type ReportData } from './reports'
 import { downloadExcel, openPrint, type ExportBrand } from './export'
@@ -22,6 +22,7 @@ export default function ReportsPage() {
   const [xl, setXl] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const seasonLabel = seasons.find(s => s.id === p.season)?.label ?? ''
+  const groups = useSeasonGroups(p.season)
 
   useEffect(() => {
     if (!p.season) return
@@ -29,13 +30,13 @@ export default function ReportsPage() {
   }, [p.season])
 
   const missing = (def.required ?? []).filter(k => { const v = p[k]; return Array.isArray(v) ? !v.length : !v })
-  const key = JSON.stringify([id, p, ref.ready])
+  const key = JSON.stringify([id, p, ref.ready, !!groups])
   useEffect(() => {
     setData(null); setErr(null)
-    if (!ref.ready || !p.season || missing.length) return
+    if (!ref.ready || !groups || !p.season || missing.length) return
     let live = true
     setBusy(true)
-    def.load({ ...p, seasonLabel }, ref).then(d => { if (live) setData(d) }).catch(e => { if (live) setErr(e.message) }).finally(() => { if (live) setBusy(false) })
+    def.load({ ...p, seasonLabel }, { ...ref, groups }).then(d => { if (live) setData(d) }).catch(e => { if (live) setErr(e.message) }).finally(() => { if (live) setBusy(false) })
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
@@ -63,7 +64,7 @@ export default function ReportsPage() {
           <Card className="p-4">
             <div data-tour="report-filters" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <Field label="Scouting season">
-                <Select value={p.season} onChange={e => setP(s => ({ ...s, season: e.target.value, camp: undefined }))}>
+                <Select value={p.season} onChange={e => setP(s => ({ ...s, season: e.target.value, camp: undefined, group: undefined }))}>
                   {seasons.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
                 </Select>
               </Field>
@@ -101,7 +102,7 @@ export default function ReportsPage() {
               )}
               {def.params.includes('group') && (
                 <Field label="Age groups">
-                  <MultiSelect placeholder="All ages" value={p.group ?? []} onChange={v => set('group', v)} options={ref.groups.map(g => ({ value: g.code, label: `${g.code} · ${g.birth_year_from}–${g.birth_year_to}` }))} />
+                  <MultiSelect placeholder="All ages" value={p.group ?? []} onChange={v => set('group', v)} options={(groups ?? []).map(g => ({ value: g.code, label: `${g.code} · ${g.birth_year_from}–${g.birth_year_to}` }))} />
                 </Field>
               )}
             </div>
