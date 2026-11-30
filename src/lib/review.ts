@@ -27,6 +27,7 @@ export const REVIEW_KIND: Record<string, [string, string]> = {
   contract_ending: ['Contracts ending within 90 days', 'Time to decide on a renewal.'],
   missing_documents: ['Documents a squad is missing', 'Identity documents, agreements and consents not on file.'],
   unknown_attendance_code: ['Attendance codes the system does not know', 'Sessions marked with them are left out of the figures until they have a meaning.'],
+  nt_unmatched_name: ['Names in the National Team workbook that fit no player', 'The row is not counted for anyone until the name is placed.'],
   unmatched_name: ['Names in the sheets that fit no player', 'Usually a guest from another age group written by first name.'],
   unexcused_absences: ['Absences without a reason', 'Three or more in the last 30 days.'],
   long_injury: ['Out for long', 'Injured or sick in every recent session.'],

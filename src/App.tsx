@@ -47,6 +47,7 @@ const TransfersPage = page(() => import('./pages/ops/Transfers'))
 const ClubPortalPage = page(() => import('./pages/ops/ClubPortal'))
 const AssistantPage = page(() => import('./pages/ops/Assistant'))
 const ReviewPage = page(() => import('./pages/Review'))
+const NationalTeamPage = page(() => import('./pages/football/NationalTeam'))
 const SharePage = page(() => import('./pages/Share'))
 const SyncCenterPage = page(() => import('./pages/SyncCenter'))
 const NotificationsPage = page(() => import('./pages/Notifications'))
@@ -118,6 +119,7 @@ export default function App() {
         <Route path="club-portal" element={<Need area="club_portal"><ClubPortalPage /></Need>} />
         <Route path="assistant" element={<Need area="assistant"><AssistantPage /></Need>} />
         <Route path="review" element={<ReviewPage />} />
+        <Route path="national-team" element={<NationalTeamPage />} />
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path="sync" element={admin ? <SyncCenterPage /> : <Navigate to="/" replace />} />
         <Route path="users" element={admin ? <UsersPage /> : <Navigate to="/" replace />} />

@@ -538,6 +538,72 @@ export function parseMatchReport(text: string, path = ''): Parsed {
   }
 }
 
+// ───────── National Team workbook ─────────
+// Two sheets, found by their headings and not by their place: one lists call-ups (Player · National team · Event ·
+// From · To · Status · Notes · Link), one lists appearances (Player · Date · National team · Opponent · Competition ·
+// Started · Minutes · Goals · Assists · Notes). The order of the columns and extra columns do not matter.
+const NT_HEADER_ROWS = 12   // the header sits in the first rows, under a title at most
+// each pattern matches a column heading, e.g. "Player name", "From (date)", "National team (U17/U20)"
+const NT_COLUMNS: Record<string, RegExp> = {
+  player: /^(player|name|full name)/i,                          // "Player", "Name"; not "Team name"
+  nt_team: /(national|age group|category|^nt\b|selection)/i,    // "National team", "Age group"
+  event: /(event|called for|tournament|camp|reason)/i,          // "Event", "Called for"
+  started: /(started|starting|^xi\b)/i,                         // "Started", "Starting XI"; before "From" so "Started" is not a start date
+  from: /^(from|start(?!ed|ing)|called on|call.?up date)/i,     // "From", "Start date"; not "Started"
+  to: /^(to\b|until|end|back on|return)/i,                      // "To", "Until", "Back on"; not "Total"
+  status: /^status/i,
+  date: /^(date|match date|played on)/i,
+  opponent: /(opponent|against|^vs)/i,
+  competition: /(competition)/i,
+  minutes: /^min/i,
+  goals: /^goals?/i,
+  assists: /^assists?/i,
+  notes: /^(notes?|comments?|remarks?)/i,
+  link: /(link|url|announcement)/i,
+}
+function ntSheet(rows: Row[]): { cols: Record<string, number>; body: Row[] } | null {
+  // the header row names the player and a date: a sentence that starts with "Player" in a notes sheet is not one
+  const at = rows.slice(0, NT_HEADER_ROWS).findIndex(r => r.some(c => NT_COLUMNS.player.test(str(c))) && r.some(c => NT_COLUMNS.from.test(str(c)) || NT_COLUMNS.date.test(str(c))))
+  if (at < 0) return null
+  const cols: Record<string, number> = {}
+  rows[at].forEach((c, i) => {
+    const h = str(c)
+    const key = Object.keys(NT_COLUMNS).find(k => !(k in cols) && NT_COLUMNS[k].test(h))
+    if (h && key) cols[key] = i
+  })
+  return { cols, body: rows.slice(at + 1) }
+}
+export function parseNational(wb: XLSX.WorkBook): Parsed {
+  const notes: string[] = []
+  const callups: Record<string, unknown>[] = []
+  const appearances: Record<string, unknown>[] = []
+  for (const name of wb.SheetNames) {
+    const sheet = ntSheet(sheetRows(wb, name))
+    if (!sheet) continue
+    const { cols, body } = sheet
+    const cell = (r: Row, k: string) => (k in cols ? r[cols[k]] ?? null : null)
+    const text = (r: Row, k: string) => str(cell(r, k))
+    const isAppearances = 'date' in cols && !('from' in cols)
+    if (!isAppearances && !('from' in cols)) { notes.push(`Sheet "${name}": no From or Date column, left out`); continue }
+    for (const r of body) {
+      const player = text(r, 'player')
+      if (!player || /^(example|e\.g\.)/i.test(player)) continue
+      if (isAppearances) {
+        const date = toDate(cell(r, 'date'))
+        if (!date) { notes.push(`Sheet "${name}": ${player} has no readable date`); continue }
+        appearances.push({ player, date, nt_team: text(r, 'nt_team'), opponent: text(r, 'opponent'), competition: text(r, 'competition') || text(r, 'event'),
+          started: text(r, 'started'), minutes: String(num(cell(r, 'minutes')) ?? ''), goals: String(num(cell(r, 'goals')) ?? ''), assists: String(num(cell(r, 'assists')) ?? ''), notes: text(r, 'notes') })
+      } else {
+        const from = toDate(cell(r, 'from'))
+        if (!from) { notes.push(`Sheet "${name}": ${player} has no readable From date`); continue }
+        callups.push({ player, nt_team: text(r, 'nt_team'), event: text(r, 'event'), from, to: toDate(cell(r, 'to')) ?? '', status: text(r, 'status'), notes: text(r, 'notes'), link: text(r, 'link') })
+      }
+    }
+  }
+  if (!callups.length && !appearances.length) notes.push('No call-ups or appearances found: the sheets need a "Player" column and a "From" or a "Date" column')
+  return { payload: { callups, appearances }, rows: callups.length + appearances.length, notes }
+}
+
 export function parseWorkbook(kind: string, bytes: Uint8Array, path: string): Parsed {
   const wb = XLSX.read(bytes, { type: 'array', cellDates: true })
   switch (kind) {
@@ -549,6 +615,7 @@ export function parseWorkbook(kind: string, bytes: Uint8Array, path: string): Pa
     case 'evaluations': return parseEvaluations(wb, path)
     case 'finance': return parseFinance(wb, path)
     case 'weekreport': return parseWeekReport(wb, path)
+    case 'national': return parseNational(wb)
     default: throw new Error(`no parser for ${kind}`)
   }
 }

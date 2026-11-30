@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Camera, FileText } from 'lucide-react'
+import { Camera, FileText, Flag } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { GRADE_LABEL, METRIC_LABEL, POS_LABEL, useFileLinks, type Measurement } from '../../lib/teams'
 import { Badge, cx } from '../../components/ui'
@@ -9,6 +10,7 @@ interface Membership { position: string | null; status: string; team: { id: stri
 interface Ev { grade: string | null; summary: string | null; report_file_id: string | null; season: { label: string } }
 interface Att { season: string; team: string; sessions: number; attended: number; with_team: number; other_team: number; at_match: number; selection: number; medical: number; excused: number; unexcused: number; discipline: number; minutes: number }
 interface App { season: string; team: string; matches: number; starts: number; sub_on: number; unused: number; minutes: number; goals: number; assists: number; yellow: number; red: number }
+interface Nt { callups: number; teams: string[]; days: number; sessions_missed: number; caps: number; minutes: number; goals: number; last: { nt_team: string | null; event: string | null; starts_on: string; ends_on: string | null; guessed: boolean } | null }
 const sum = <T,>(rows: T[], f: (r: T) => number) => rows.reduce((a, r) => a + f(r), 0)
 const short = (season: string) => season.replace('-20', '/')
 
@@ -18,6 +20,7 @@ export function PlayerTony({ playerId, photoId }: { playerId: string; photoId?: 
   const [meas, setMeas] = useState<Measurement[]>([])
   const [att, setAtt] = useState<Att[]>([])
   const [apps, setApps] = useState<App[]>([])
+  const [nt, setNt] = useState<Nt | null>(null)
   const [evs, setEvs] = useState<Ev[]>([])
   const links = useFileLinks([photoId, ...evs.map(e => e.report_file_id)])
 
@@ -30,8 +33,10 @@ export function PlayerTony({ playerId, photoId }: { playerId: string; photoId?: 
       supabase.rpc('player_appearances', { p_player: playerId }),
       supabase.rpc('player_attendance', { p_player: playerId }),
       supabase.from('evaluations').select('grade, summary, report_file_id, season:seasons(label)').eq('player_id', playerId),
-    ]).then(([t, m, mp, a, e]) => {
+      supabase.rpc('player_national', { p_player: playerId }),
+    ]).then(([t, m, mp, a, e, n]) => {
       if (!live()) return
+      setNt((n.data as Nt) ?? null)
       setTeams(((t.data as unknown as Membership[]) ?? []).sort((x, y) => y.team.season.label.localeCompare(x.team.season.label)))
       setMeas((m.data as Measurement[]) ?? [])
       setApps(((mp.data as App[]) ?? []).sort((x, y) => y.season.localeCompare(x.season)))
@@ -69,6 +74,13 @@ export function PlayerTony({ playerId, photoId }: { playerId: string; photoId?: 
           <div key={l} title={tip} className="rounded-lg bg-paper px-2 py-2"><div className="font-display text-xl font-semibold leading-none">{v}</div><div className="mt-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted">{l}</div></div>
         ))}
       </div>
+      {nt && nt.callups > 0 && (
+        <Link to="/national-team" className="mt-3 flex items-center gap-3 rounded-lg bg-ink px-3 py-2.5 text-sm text-white hover:bg-royal">
+          <Flag size={16} className="shrink-0 text-neon" />
+          <span className="flex-1"><b>Rwanda {nt.teams.join(' · ') || 'national team'}</b> · {nt.callups} call-up{nt.callups > 1 ? 's' : ''} · {nt.days} days away{nt.caps > 0 ? ` · ${nt.caps} appearance${nt.caps > 1 ? 's' : ''}${nt.goals ? `, ${nt.goals} goal${nt.goals > 1 ? 's' : ''}` : ''}` : ''}
+            {nt.last && <span className="block text-xs text-white/70">Last: {new Date(nt.last.starts_on + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}{nt.last.event ? ` · ${nt.last.event}` : ''} · {nt.sessions_missed} Tony sessions missed, not counted against him</span>}</span>
+        </Link>
+      )}
       {att.length > 0 && (
         <div className="mt-3 overflow-x-auto rounded-lg border border-line">
           <table className="w-full text-xs">

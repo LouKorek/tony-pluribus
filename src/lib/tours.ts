@@ -7,7 +7,7 @@ export function staffTourKey(path: string): string | null {
   const map: Record<string, string> = {
     '/scouting': 'scouting-home', '/scouting/plan': 'plan', '/scouting/academies': 'academies', '/scouting/camps': 'camps',
     '/scouting/finals': 'finals', '/scouting/players': 'players', '/scouting/pool': 'pool', '/scouting/coaches': 'coaches',
-    '/dashboards': 'dashboards', '/reports': 'reports', '/files': 'files', '/squads': 'squads', '/attendance': 'attendance', '/physical': 'physical', '/training': 'training', '/matches': 'matches', '/evaluations': 'evaluations', '/player-files': 'player-files', '/staff-reports': 'staff-reports', '/finance': 'finance', '/partners': 'partners', '/transfers': 'transfers', '/club-portal': 'club-portal', '/assistant': 'assistant', '/sync': 'sync', '/users': 'users', '/settings': 'settings', '/notifications': 'notifications',
+    '/dashboards': 'dashboards', '/reports': 'reports', '/files': 'files', '/review': 'review', '/national-team': 'national-team', '/squads': 'squads', '/attendance': 'attendance', '/physical': 'physical', '/training': 'training', '/matches': 'matches', '/evaluations': 'evaluations', '/player-files': 'player-files', '/staff-reports': 'staff-reports', '/finance': 'finance', '/partners': 'partners', '/transfers': 'transfers', '/club-portal': 'club-portal', '/assistant': 'assistant', '/sync': 'sync', '/users': 'users', '/settings': 'settings', '/notifications': 'notifications',
   }
   return map[path] ?? null
 }
@@ -24,6 +24,7 @@ export const STAFF_TOURS: TourMap = {
   ],
   'scouting-home': [
     { target: 'funnel', title: 'Season funnel', body: 'How many players were submitted, seen at district camps, invited to the province finals and selected at the national final.' },
+    { target: 'season-who', title: 'New and returning', body: 'How many of this season\'s players are new, and how many were already in the camps of an earlier season, with how far they had come then.' },
     { target: 'attention', title: 'Needs attention', body: 'Open items that block the season: camps without results, coaches waiting for approval, doubtful ages and districts with no camp yet. Click a line to go there.' },
     { target: 'next-camps', title: 'Next camps', body: 'The coming camps. Click one to open its sheet.' },
   ],
@@ -55,6 +56,7 @@ export const STAFF_TOURS: TourMap = {
   ],
   finals: [
     { target: 'final-cards', title: 'The finals', body: 'One card per province final and the national final. Click a card to open its sheet, or plan it if it is missing.' },
+    { target: 'finals-note', title: 'Finals and the pool', body: 'A card counts everyone on that final\'s list. The line below says how many of the selected players are already in a Tony squad.' },
     { target: 'national', title: 'National result', body: 'The final lists by age group: selected, see again and absences, the same as the sheets in the Talent folder.' },
   ],
   players: [
@@ -63,8 +65,10 @@ export const STAFF_TOURS: TourMap = {
     { target: 'page-actions', title: 'New player', body: 'Add a player directly, for example a talent found outside an academy.' },
   ],
   pool: [
-    { target: 'filters', title: 'Filters', body: 'Narrow the pool by age group, province or name.' },
-    { target: 'columns', title: 'The potential pool', body: 'Each column is a step of the pathway. Players move by themselves as camps record their results.' },
+    { target: 'pool-sum', title: 'The season in one line', body: 'The season\'s players, new and returning, and how many took part in each stage. These are the same counts as the Camps and Finals pages.' },
+    { target: 'pool-gaps', title: 'Between the stages', body: 'Where one stage\'s list does not follow from the stage before: selected and missing from the next list, or at a final with no camp before it. Click one to see the players.' },
+    { target: 'filters', title: 'Filters', body: 'Narrow the pool by age group, province or name, or show only the players who are new this season or only those who came back.' },
+    { target: 'columns', title: 'Where each player stands', body: 'Every player is in exactly one column: the furthest point he reached. The columns add up to the season\'s total. Players move by themselves as camps record their results.' },
   ],
   dashboards: [
     { target: 'season', title: 'Season', body: 'Choose the scouting season to analyse.' },
@@ -90,13 +94,28 @@ export const STAFF_TOURS: TourMap = {
     { target: 'team-tabs', title: 'Teams', body: 'Every Tony team of that season. The same choice carries over to attendance, tests, training and matches.' },
     { target: 'team-synced', title: 'Read from the sheets', body: 'The sheets of this team in the Talent folder are read into the screen. What you change here stays and gets a small dot while it differs from the sheet; click the dot to see what the sheet says or to go back to it.' },
     { target: 'squad-stats', title: 'The squad in numbers', body: 'Players, training sessions, attendance and goals of the season.' },
-    { target: 'squad-table', title: 'The players', body: 'Attendance, minutes, matches, goals, the latest speed and body tests and the evaluation of each player. Click a name for the full player card.' },
+    { target: 'squad-table', title: 'The players', body: 'Attendance counts the sessions a player was expected at: hover it to see what it is made of. The small tags show sessions with another Tony team, days with the national team and absences without a reason. Matches are real appearances, with starts in brackets. Then minutes, goals, the latest speed and body tests and the evaluation of each player. Click a name for the full player card.' },
     { target: 'page-actions', title: 'Add players', body: 'Add several players to the squad at once, for example the ones selected at the national final.' },
+  ],
+  review: [
+    { title: 'Review', body: 'One place for everything that does not add up: a squad player with no scouting record, a document that states another date of birth, a contract about to end, a name nobody can place. The system looks every hour.' },
+    { target: 'review-stats', title: 'What waits', body: 'How many items wait for a decision, how many are urgent, and how far the reading of the players\' documents is.' },
+    { target: 'review-filters', title: 'To decide and decided', body: 'Filter by area, search a name, or look at what was already decided and reopen it.' },
+    { target: 'review-groups', title: 'Each item explains itself', body: 'What was found, why it matters and what the system suggests. Decide with one click. A decision is remembered: the item comes back only if its facts change.' },
+    { target: 'page-actions', title: 'Look again', body: 'Runs the check now instead of waiting for the next hour.' },
+  ],
+  'national-team': [
+    { title: 'National team', body: 'Tony players called up to Rwanda\'s national teams. Nobody types the list: every NT day in the presence sheets becomes part of a call-up.' },
+    { target: 'nt-stats', title: 'At a glance', body: 'How many players were called up, who is away now, and how many Tony sessions they missed. Those sessions are never counted against the player.' },
+    { target: 'nt-guess', title: 'Which national team', body: 'The sheets say NT and not which team, so the age group is first taken from the player\'s age. Confirm it with one click in the Call-ups tab.' },
+    { target: 'nt-filters', title: 'Players, call-ups, appearances, folder', body: 'By player, call-up by call-up, his matches for Rwanda, and the synced National Team folder with its workbook.' },
+    { target: 'nt-table', title: 'The list', body: 'Click a name for the full player card. Edit a call-up to write what it was for.' },
+    { target: 'page-actions', title: 'Add by hand', body: 'Add a call-up the sheets do not show yet, or a match a player played for Rwanda.' },
   ],
   attendance: [
     { target: 'att-month', title: 'Month', body: 'Move between the months of the season.' },
     { target: 'att-grid', title: 'Who trained', body: 'Minutes per player and day, or a code like Absent, Injured or Match. Click a cell to change it. Click a day at the top to mark everyone, or tick some players first to mark only them.' },
-    { target: 'att-legend', title: 'Codes', body: 'The same codes as the Presence Control sheets.' },
+    { target: 'att-legend', title: 'Codes', body: 'Every code the Presence Control sheets use, read from the legends printed in the sheets. Hover a code to see how it counts: training with another Tony team and match days count as attended, days with the national team are left out, an empty cell means the player was not expected.' },
   ],
   physical: [
     { target: 'tabs', title: 'Test type', body: 'Speed, weight and height, foot, jump and endurance.' },

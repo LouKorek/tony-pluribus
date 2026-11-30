@@ -51,7 +51,7 @@ export const NAV: NavGroup[] = [
       { to: '/matches', label: 'Matches', icon: Swords, stage: 8, roles: STAFF, area: 'matches' },
       { to: '/physical', label: 'Physical tests', icon: Timer, stage: 7, roles: STAFF, area: 'physical' },
       { to: '/evaluations', label: 'Evaluations', icon: Star, stage: 8, roles: STAFF, area: 'evaluations' },
-      { to: '/national-team', label: 'National team', icon: Flag, stage: 19, roles: STAFF, area: 'squads' },
+      { to: '/national-team', label: 'National team', icon: Flag, stage: 18, roles: STAFF, area: 'squads' },
     ],
   },
   {

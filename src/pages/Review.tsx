@@ -21,7 +21,7 @@ export interface ReviewItem {
 const AREA_LABEL: Record<Area, string> = { pathway: 'Pathway', profile: 'Profiles', documents: 'Documents', squads: 'Squads', scouting: 'Scouting', system: 'System' }
 const ROUTES: [string, string][] = [['before_records', 'In the squads before the scouting records start'], ['trial', 'Came through a trial'], ['transfer', 'Came from another club'], ['other', 'Another way']]
 const CLASSES: [string, string][] = [['present', 'Attended (a team activity)'], ['match', 'At a match'], ['selection', 'Away with the national team or an invited camp'], ['medical', 'Injured or sick'], ['excused', 'Excused (school, family)'], ['unexcused', 'Absent without a reason'], ['discipline', 'Suspended or excluded'], ['not_expected', 'Not expected that day']]
-const DECISION: Record<string, string> = { join: 'Records joined', route: 'Way in recorded', did_not_join: 'Did not join', set_academy: 'Academy set', use_document: 'Date taken from the document', set_birth_year: 'Year of birth corrected', same_person: 'Confirmed as his document', set_code: 'Code given a meaning', link_name: 'Name linked to a player', left_reason: 'Reason recorded', noted: 'Noted', dismiss: 'Not an issue', 'resolved by itself': 'Resolved by itself' }
+const DECISION: Record<string, string> = { nt_link_name: 'Name placed', join: 'Records joined', route: 'Way in recorded', did_not_join: 'Did not join', set_academy: 'Academy set', use_document: 'Date taken from the document', set_birth_year: 'Year of birth corrected', same_person: 'Confirmed as his document', set_code: 'Code given a meaning', link_name: 'Name linked to a player', left_reason: 'Reason recorded', noted: 'Noted', dismiss: 'Not an issue', 'resolved by itself': 'Resolved by itself' }
 const when = (s: string | null) => (s ? new Date(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '')
 
 export default function ReviewPage() {
@@ -260,6 +260,11 @@ function Actions({ it, act, busy }: { it: ReviewItem; act: (a: string, p?: Recor
     case 'unmatched_name': return (<>
       <Select value={pick} onChange={e => setPick(e.target.value)} className="w-72"><option value="">Who is it…</option>{cands.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
       <Button size="sm" variant="primary" disabled={!pick} loading={busy?.startsWith('link_name')} onClick={() => act('link_name', { player: pick })}>It is him</Button>{dismiss('Leave it out')}
+    </>)
+    case 'nt_unmatched_name': return (<>
+      <Select value={pick} onChange={e => setPick(e.target.value)} className="w-72"><option value="">Who is it…</option>{cands.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
+      <Button size="sm" variant="primary" disabled={!pick} loading={busy?.startsWith('nt_link_name')} onClick={() => act('nt_link_name', { player: pick })}>It is him</Button>
+      <Link to="/national-team" className="inline-flex items-center gap-1 text-sm font-semibold text-royal hover:underline">Open National team <ArrowRight size={14} /></Link>
     </>)
     case 'left_team': return (<>
       <Input value={note} onChange={e => setNote(e.target.value)} placeholder="Why he left" className="w-72" />
