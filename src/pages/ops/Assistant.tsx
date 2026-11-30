@@ -1,100 +1,323 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Bot, Send, Sparkles, Trash2 } from 'lucide-react'
-import { supabase } from '../../lib/supabase'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { ArrowDown, ArrowUp, Bot, Check, Copy, FileSpreadsheet, History, Plus, Printer, Send, Sparkles, Square, Trash2 } from 'lucide-react'
+import { supabase, SUPABASE_KEY, SUPABASE_URL } from '../../lib/supabase'
 import { useAuth, isAdmin } from '../../lib/auth'
 import { Alert, Button, Card, PageHeader, cx } from '../../components/ui'
+import { PlayerDrawer } from '../scouting/Players'
+import { downloadExcel, openPrint, type ExportBrand } from '../insights/export'
+import type { Cell, ReportData } from '../insights/reports'
 
-interface Msg { role: 'user' | 'assistant'; content: string }
-const SUGGEST = [
-  'How many players did each province send to the finals this season?',
-  'Who are the top scorers of the U15 this season?',
-  'Which U17 players improved their 20 m sprint the most?',
-  'How much did we spend on transport last month?',
-  'Which Tony players are missing a birth certificate?',
-  'What did the staff do last week?',
+type Row = Record<string, Cell>
+interface TableBlock { type: 'table'; id: string; title: string; note: string | null; columns: { key: string; label: string; align?: 'left' | 'right' }[]; rows: Row[]; more: boolean; cut?: number }
+interface ChartBlock { type: 'chart'; id: string; title: string; note: string | null; kind: 'bar' | 'line'; labels: string[]; series: { label: string; values: number[] }[] }
+type Block = TableBlock | ChartBlock
+interface Usage { queries: number; seconds: number; model: string }
+interface Msg { role: 'user' | 'assistant'; content: string; blocks?: Block[]; followups?: string[]; usage?: Usage }
+interface Thread { id: string; title: string; updated_at: string }
+interface Sent { status?: string; table?: Omit<TableBlock, 'type'>; chart?: Omit<ChartBlock, 'type'>; answer?: string; followups?: string[]; error?: string; usage?: Usage }
+
+const STARTERS: { group: string; items: string[] }[] = [
+  { group: 'Keep me ahead', items: ['Brief me: what needs my attention this week, in order of importance?', 'Find contradictions and gaps in the squad players\' profiles.', 'Which contracts and agreements end in the next six months?'] },
+  { group: 'Reports', items: ['Attendance report for every squad this season, as a table I can download.', 'How many of this season\'s scouted players are new and how many came back, by province?', 'Top scorers and most minutes across all squads this season, with a chart.'] },
+  { group: 'Understand', items: ['Why does the Potential pool show fewer players at the province final than the Finals page?', 'Which academies sent the most players to the finals over the last two seasons?', 'Who is with the national team, and what did they miss here?'] },
+  { group: 'How do I…', items: ['How do I add the players selected at the national final to a squad?', 'How do I record a national team call-up?', 'How do I give a coach access to the portal?'] },
 ]
+const ROWS_SHOWN = 25
+const ROWS_KEPT = 300        // rows of a table kept with the conversation; the full table is built again on request
+const TITLE_CHARS = 70
+const SERIES_COLORS = ['var(--color-ink, #000)', 'var(--color-royal, #004179)', 'var(--color-good, #006144)', 'var(--color-warn, #b45309)']
+const CHART = { width: 640, height: 240, left: 44, bottom: 46, top: 12, right: 8, ticks: 4, labelChars: 12, barGap: 0.25 }
+const fmt = (v: Cell) => (typeof v === 'number' ? v.toLocaleString('en-GB', { maximumFractionDigits: 2 }) : v ?? '')
 
-/** Tiny markdown: paragraphs, lists, bold and simple tables. */
-function Rich({ text }: { text: string }) {
-  const blocks = text.split(/\n{2,}/)
-  const inline = (s: string) => s.split(/(\*\*[^*]+\*\*)/g).map((p, i) => p.startsWith('**') ? <b key={i}>{p.slice(2, -2)}</b> : p)
-  return <>{blocks.map((b, i) => {
-    const lines = b.split('\n')
-    if (lines.length >= 2 && lines.every(l => l.trim().startsWith('|'))) {
-      const rows = lines.filter(l => !/^\s*\|[\s:|-]+\|\s*$/.test(l)).map(l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim()))
-      return <div key={i} className="my-2 overflow-x-auto"><table className="text-sm"><thead><tr>{rows[0].map((c, j) => <th key={j} className="border-b border-line px-2 py-1 text-left font-semibold">{inline(c)}</th>)}</tr></thead>
-        <tbody>{rows.slice(1).map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j} className="border-b border-line px-2 py-1">{inline(c)}</td>)}</tr>)}</tbody></table></div>
+/** What the server needs of an earlier answer: its words, and which tables it showed. */
+const forServer = (m: Msg) => ({ role: m.role, content: m.content + (m.blocks?.length ? '\n' + m.blocks.map(b => `[shown to the person: ${b.type} "${b.title}"${b.type === 'table' ? `, ${b.rows.length + (b.cut ?? 0)} rows, columns: ${b.columns.map(c => c.label).join(', ')}` : ''}]`).join('\n') : '') })
+
+// ───────── text ─────────
+// **bold**, `code`, [label](target): a target is a route (/squads), a player card (player:<id>) or a web address
+const INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g
+const LINK = /^\[([^\]]+)\]\(([^)\s]+)\)$/        // "[Squads](/squads)" → label, target
+const LIST_ITEM = /^\s*([-*•]|\d+[.)])\s+/          // "- item", "2. item"
+const HEADING = /^#{1,4}\s+/                        // "### Title"
+
+function Rich({ text, onPlayer }: { text: string; onPlayer: (id: string) => void }) {
+  const inline = (s: string): ReactNode[] => s.split(INLINE).map((p, i) => {
+    if (p.startsWith('**')) return <b key={i}>{p.slice(2, -2)}</b>
+    if (p.startsWith('`')) return <code key={i} className="rounded bg-black/10 px-1 text-[0.9em]">{p.slice(1, -1)}</code>
+    const m = LINK.exec(p)
+    if (!m) return p
+    const [, label, to] = m
+    if (to.startsWith('player:')) return <button key={i} onClick={() => onPlayer(to.slice('player:'.length))} className="font-semibold text-royal underline decoration-royal/30 underline-offset-2 hover:decoration-royal">{label}</button>
+    if (to.startsWith('/')) return <Link key={i} to={to} className="font-semibold text-royal underline decoration-royal/30 underline-offset-2 hover:decoration-royal">{label}</Link>
+    return <a key={i} href={to} target="_blank" rel="noreferrer" className="font-semibold text-royal underline">{label}</a>
+  })
+  return <>{text.split(/\n{2,}/).map((b, i) => {
+    const lines = b.split('\n').filter(l => l.trim())
+    if (!lines.length) return null
+    if (lines.every(l => LIST_ITEM.test(l))) {
+      const numbered = /^\s*\d/.test(lines[0])
+      const items = lines.map((l, j) => <li key={j}>{inline(l.replace(LIST_ITEM, ''))}</li>)
+      return numbered ? <ol key={i} className="my-1.5 list-decimal space-y-1 ps-5">{items}</ol> : <ul key={i} className="my-1.5 list-disc space-y-1 ps-5">{items}</ul>
     }
-    if (lines.every(l => /^\s*([-*•]|\d+\.)\s/.test(l))) return <ul key={i} className="my-1.5 list-disc space-y-0.5 pl-5">{lines.map((l, j) => <li key={j}>{inline(l.replace(/^\s*([-*•]|\d+\.)\s/, ''))}</li>)}</ul>
-    return <p key={i} className="my-1.5 whitespace-pre-line">{inline(b.replace(/^#+\s*/gm, ''))}</p>
+    if (HEADING.test(lines[0])) return <div key={i} className="my-1.5"><div className="mt-2 font-display text-base font-semibold">{inline(lines[0].replace(HEADING, ''))}</div>{lines.length > 1 && <p className="whitespace-pre-line">{inline(lines.slice(1).join('\n'))}</p>}</div>
+    return <p key={i} className="my-1.5 whitespace-pre-line">{inline(lines.join('\n'))}</p>
   })}</>
 }
 
-export default function AssistantPage() {
-  const { profile } = useAuth()
-  const [msgs, setMsgs] = useState<Msg[]>([])
-  const [draft, setDraft] = useState('')
+// ───────── a table the person can sort and take away ─────────
+function TableView({ block, brand, onPlayer }: { block: TableBlock; brand: ExportBrand; onPlayer: (id: string) => void }) {
+  const [sort, setSort] = useState<{ key: string; up: boolean } | null>(null)
+  const [all, setAll] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const rows = useMemo(() => {
+    if (!sort) return block.rows
+    const sign = sort.up ? 1 : -1
+    return [...block.rows].sort((a, b) => {
+      const x = a[sort.key], y = b[sort.key]
+      if (x === null || x === undefined) return 1
+      if (y === null || y === undefined) return -1
+      return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * sign
+    })
+  }, [block.rows, sort])
+  const report = (): ReportData => ({
+    title: block.title, subtitle: block.note ?? '', fileName: block.title,
+    columns: block.columns.map(c => ({ key: c.key, label: c.label, align: c.align, width: Math.min(46, Math.max(10, c.label.length + 2, ...block.rows.slice(0, 200).map(r => String(r[c.key] ?? '').length + 2))) })),
+    sections: [{ rows: rows.map(r => Object.fromEntries(block.columns.map(c => [c.key, r[c.key] ?? null]))) }],
+  })
+  const excel = async () => { setBusy(true); setErr(null); try { await downloadExcel(report(), brand) } catch (e) { setErr(e instanceof Error ? e.message : String(e)) } setBusy(false) }
+  const pdf = () => { if (!openPrint(report(), brand)) setErr('The browser blocked the print window. Allow pop-ups for this site and try again.') }
+  const shown = all ? rows : rows.slice(0, ROWS_SHOWN)
+  return (
+    <div className="my-3 overflow-hidden rounded-xl border border-line bg-card" dir="ltr">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-paper/70 px-3 py-2">
+        <div className="min-w-0 flex-1"><div className="truncate font-display text-base font-semibold" dir="auto">{block.title}</div>
+          <div className="text-xs text-muted" dir="auto">{(block.rows.length + (block.cut ?? 0)).toLocaleString()} rows{block.more ? ' (there are more: narrow the question)' : ''}{block.note ? ` · ${block.note}` : ''}</div></div>
+        <Button size="sm" loading={busy} onClick={excel}><FileSpreadsheet size={14} /> Excel</Button>
+        <Button size="sm" onClick={pdf}><Printer size={14} /> PDF</Button>
+      </div>
+      {err && <div className="px-3 pt-2"><Alert>{err}</Alert></div>}
+      {block.cut ? <div className="px-3 pt-2 text-xs text-muted">Only the first {block.rows.length} rows were kept with this conversation. Ask again for the full table.</div> : null}
+      <div className="scroll-thin max-h-[420px] overflow-auto">
+        <table className="w-full text-sm">
+          <thead className="sticky top-0 bg-card"><tr>{block.columns.map(c => (
+            <th key={c.key} className={cx('cursor-pointer select-none whitespace-nowrap border-b border-line px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted hover:text-text', c.align === 'right' ? 'text-right' : 'text-left')}
+              onClick={() => setSort(s => (s?.key === c.key ? (s.up ? { key: c.key, up: false } : null) : { key: c.key, up: true }))}>
+              {c.label}{sort?.key === c.key && (sort.up ? <ArrowUp size={11} className="ml-1 inline" /> : <ArrowDown size={11} className="ml-1 inline" />)}
+            </th>))}</tr></thead>
+          <tbody>{shown.map((r, i) => (
+            <tr key={i} className="border-b border-line last:border-0 hover:bg-paper/50">{block.columns.map((c, j) => (
+              <td key={c.key} className={cx('px-3 py-1.5', c.align === 'right' && 'text-right tabular-nums')} dir="auto">
+                {j === 0 && typeof r.player_id === 'string' ? <button onClick={() => onPlayer(r.player_id as string)} className="font-semibold hover:text-royal">{fmt(r[c.key])}</button> : fmt(r[c.key])}
+              </td>))}</tr>))}</tbody>
+        </table>
+      </div>
+      {rows.length > ROWS_SHOWN && <button onClick={() => setAll(a => !a)} className="w-full border-t border-line py-2 text-xs font-semibold text-royal hover:bg-paper/60">{all ? 'Show fewer' : `Show all ${rows.length.toLocaleString()} rows`}</button>}
+    </div>
+  )
+}
+
+// ───────── a small chart ─────────
+function ChartView({ block }: { block: ChartBlock }) {
+  const { width, height, left, bottom, top, right, ticks } = CHART
+  const w = width - left - right, h = height - top - bottom
+  const max = Math.max(1, ...block.series.flatMap(s => s.values))
+  const n = block.labels.length
+  const step = w / Math.max(1, n)
+  const y = (v: number) => top + h - (v / max) * h
+  const every = Math.ceil(n / 16)
+  return (
+    <div className="my-3 rounded-xl border border-line bg-card p-3" dir="ltr">
+      <div className="font-display text-base font-semibold" dir="auto">{block.title}</div>
+      {block.note && <div className="text-xs text-muted" dir="auto">{block.note}</div>}
+      <svg viewBox={`0 0 ${width} ${height}`} className="mt-2 w-full" role="img" aria-label={block.title}>
+        {Array.from({ length: ticks + 1 }, (_, i) => (max / ticks) * i).map(t => (
+          <g key={t}><line x1={left} x2={width - right} y1={y(t)} y2={y(t)} stroke="currentColor" opacity={0.08} />
+            <text x={left - 6} y={y(t) + 3} textAnchor="end" fontSize={10} fill="currentColor" opacity={0.55}>{Math.round(t).toLocaleString()}</text></g>))}
+        {block.kind === 'bar' ? block.series.map((s, si) => s.values.map((v, i) => {
+          const bw = (step * (1 - CHART.barGap)) / block.series.length
+          return <rect key={`${si}-${i}`} x={left + i * step + (step * CHART.barGap) / 2 + si * bw} y={y(v)} width={Math.max(1, bw - 1)} height={top + h - y(v)} rx={2} fill={SERIES_COLORS[si % SERIES_COLORS.length]}><title>{`${block.labels[i]} · ${s.label}: ${v.toLocaleString()}`}</title></rect>
+        })) : block.series.map((s, si) => (
+          <g key={si}><polyline fill="none" stroke={SERIES_COLORS[si % SERIES_COLORS.length]} strokeWidth={2} points={s.values.map((v, i) => `${left + i * step + step / 2},${y(v)}`).join(' ')} />
+            {s.values.map((v, i) => <circle key={i} cx={left + i * step + step / 2} cy={y(v)} r={3} fill={SERIES_COLORS[si % SERIES_COLORS.length]}><title>{`${block.labels[i]} · ${s.label}: ${v.toLocaleString()}`}</title></circle>)}</g>))}
+        {block.labels.map((l, i) => i % every === 0 && (
+          <text key={i} x={left + i * step + step / 2} y={height - bottom + 14} textAnchor="end" fontSize={10} fill="currentColor" opacity={0.7} transform={`rotate(-30 ${left + i * step + step / 2} ${height - bottom + 14})`}>{l.length > CHART.labelChars ? l.slice(0, CHART.labelChars - 1) + '…' : l}</text>))}
+      </svg>
+      {block.series.length > 1 && <div className="mt-1 flex flex-wrap gap-3 text-xs text-muted">{block.series.map((s, si) => <span key={s.label} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: SERIES_COLORS[si % SERIES_COLORS.length] }} />{s.label}</span>)}</div>}
+    </div>
+  )
+}
+
+export default function AssistantPage() {
+  const { profile, project } = useAuth()
+  const [msgs, setMsgs] = useState<Msg[]>([])
+  const [threads, setThreads] = useState<Thread[]>([])
+  const [threadId, setThreadId] = useState<string | null>(null)
+  const [draft, setDraft] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [steps, setSteps] = useState<string[]>([])
+  const [live, setLive] = useState<Block[]>([])
+  const [err, setErr] = useState<string | null>(null)
   const [setup, setSetup] = useState(false)
+  const [showThreads, setShowThreads] = useState(false)
+  const [player, setPlayer] = useState<string | null>(null)
+  const [copied, setCopied] = useState<number | null>(null)
+  const [usage, setUsage] = useState<{ questions: number; people: number; tokens_in: number; tokens_out: number } | null>(null)
+  const abort = useRef<AbortController | null>(null)
   const end = useRef<HTMLDivElement>(null)
-  useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth' }) }, [msgs, busy])
+  const brand: ExportBrand = useMemo(() => ({ projectLine: project?.name ? `Tony Next · ${project.name}` : 'Tony Next' }), [project?.name])
+  useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [msgs, busy, steps.length, live.length])
+
+  const loadThreads = useCallback(() => {
+    supabase.from('assistant_threads').select('id, title, updated_at').order('updated_at', { ascending: false }).limit(30).then(({ data }) => setThreads((data as Thread[]) ?? []))
+  }, [])
+  useEffect(() => { loadThreads() }, [loadThreads])
+  useEffect(() => { if (isAdmin(profile)) supabase.rpc('assistant_usage', { p_days: 30 }).then(({ data }) => setUsage(data as typeof usage)) }, [profile]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const openThread = async (id: string) => {
+    const { data } = await supabase.from('assistant_threads').select('messages').eq('id', id).maybeSingle()
+    setMsgs(((data as { messages: Msg[] } | null)?.messages) ?? []); setThreadId(id); setErr(null); setShowThreads(false)
+  }
+  const fresh = () => { abort.current?.abort(); setMsgs([]); setThreadId(null); setErr(null); setSteps([]); setLive([]); setBusy(false) }
+  const removeThread = async (id: string) => { await supabase.from('assistant_threads').delete().eq('id', id); if (id === threadId) fresh(); loadThreads() }
+  // long tables are kept short with the conversation: the answer stays, the full table is built again on request
+  const keep = (list: Msg[]): Msg[] => list.map(m => ({ ...m, blocks: m.blocks?.map(b => (b.type === 'table' && b.rows.length > ROWS_KEPT ? { ...b, rows: b.rows.slice(0, ROWS_KEPT), cut: b.rows.length - ROWS_KEPT } : b)) }))
+  const save = async (list: Msg[], id: string | null) => {
+    const body = { messages: keep(list), updated_at: new Date().toISOString() }
+    if (id) { await supabase.from('assistant_threads').update(body).eq('id', id); loadThreads(); return }
+    const { data } = await supabase.from('assistant_threads').insert({ ...body, title: list[0].content.slice(0, TITLE_CHARS) }).select('id').maybeSingle()
+    setThreadId((data as { id: string } | null)?.id ?? null); loadThreads()
+  }
 
   async function ask(text: string) {
     const q = text.trim()
     if (!q || busy) return
-    const next = [...msgs, { role: 'user' as const, content: q }]
-    setMsgs(next); setDraft(''); setBusy(true); setErr(null)
-    const { data, error } = await supabase.functions.invoke('assistant', { body: { messages: next } })
-    setBusy(false)
-    let message = (data as { error?: string } | null)?.error
-    if (error) {
-      const ctx = (error as { context?: Response }).context
-      const status = ctx?.status
-      try { message = (await ctx?.json())?.error ?? message } catch { /* not json */ }
-      if (status === 404 || message === 'not_configured' || /Failed to send a request/i.test(error.message)) { setSetup(true); setMsgs(msgs); return }
-      setErr(message ?? error.message); return
+    const next: Msg[] = [...msgs, { role: 'user', content: q }]
+    setMsgs(next); setDraft(''); setBusy(true); setErr(null); setSteps([]); setLive([])
+    const ctl = new AbortController(); abort.current = ctl
+    const blocks: Block[] = []
+    let done: Msg | null = null
+    try {
+      const { data: s } = await supabase.auth.getSession()
+      const r = await fetch(`${SUPABASE_URL}/functions/v1/assistant`, {
+        method: 'POST', signal: ctl.signal,
+        headers: { 'content-type': 'application/json', accept: 'text/event-stream', apikey: SUPABASE_KEY, authorization: `Bearer ${s.session?.access_token ?? ''}` },
+        body: JSON.stringify({ messages: next.map(forServer) }),
+      })
+      if (!r.ok || !r.body) {
+        const body = await r.json().catch(() => null) as { error?: string } | null
+        if (r.status === 404 || body?.error === 'not_configured') { setSetup(true); setMsgs(msgs); setBusy(false); return }
+        throw new Error(body?.error ?? `The assistant answered ${r.status}`)
+      }
+      const reader = r.body.getReader()
+      const dec = new TextDecoder()
+      let buf = ''
+      for (;;) {
+        const { value, done: over } = await reader.read()
+        if (over) break
+        buf += dec.decode(value, { stream: true })
+        const parts = buf.split('\n\n')
+        buf = parts.pop() ?? ''
+        for (const part of parts) {
+          if (!part.startsWith('data: ')) continue
+          const e = JSON.parse(part.slice('data: '.length)) as Sent
+          if (e.status && e.status !== '…') setSteps(x => [...x, e.status!])
+          if (e.table) { blocks.push({ type: 'table', ...e.table }); setLive([...blocks]) }
+          if (e.chart) { blocks.push({ type: 'chart', ...e.chart }); setLive([...blocks]) }
+          if (e.error) throw new Error(e.error)
+          if (e.answer !== undefined) done = { role: 'assistant', content: e.answer, blocks: [...blocks], followups: e.followups ?? [], usage: e.usage }
+        }
+      }
+      if (!done) throw new Error('The answer was cut off. Ask again.')
+      const all = [...next, done]
+      setMsgs(all); save(all, threadId)
+    } catch (e) {
+      if (!ctl.signal.aborted) setErr(e instanceof Error ? e.message : String(e))
+      else if (blocks.length) setMsgs([...next, { role: 'assistant', content: 'Stopped.', blocks }])
     }
-    if (message) { setErr(message); return }
-    setMsgs([...next, { role: 'assistant', content: (data as { answer: string }).answer }])
+    setBusy(false); setSteps([]); setLive([])
   }
   const submit = (e: FormEvent) => { e.preventDefault(); ask(draft) }
+  const copy = (i: number, text: string) => { navigator.clipboard?.writeText(text); setCopied(i); setTimeout(() => setCopied(null), 1500) }
 
   return (
-    <div className="flex h-[calc(100vh-9rem)] min-h-[520px] flex-col">
-      <PageHeader eyebrow="Operations" title="AI assistant" description="Ask about players, camps, squads, matches, tests, finance or the staff log, in any language. It reads the same data you can see, nothing more, and never changes anything."
-        actions={msgs.length ? <Button variant="ghost" onClick={() => { setMsgs([]); setErr(null) }}><Trash2 size={15} /> New conversation</Button> : undefined} />
+    <div className="flex h-[calc(100vh-9rem)] min-h-[560px] flex-col">
+      <PageHeader eyebrow="Tony Next" title="AI assistant"
+        description="An analyst that knows the programme's data and this application. Ask in any language. It reads what you may see, nothing more, and never changes anything."
+        actions={<><Button variant="ghost" onClick={() => setShowThreads(s => !s)}><History size={15} /> Conversations{threads.length ? ` (${threads.length})` : ''}</Button>{msgs.length > 0 && <Button onClick={fresh}><Plus size={15} /> New</Button>}</>} />
       {setup && (
         <div className="mb-4"><Alert tone="info">
-          <b>The assistant is not switched on yet.</b>{isAdmin(profile) ? <> It needs a key from Anthropic. In Supabase open <i>Edge Functions → Secrets</i>, add <code>ANTHROPIC_API_KEY</code> with the key from console.anthropic.com, and make sure the function <code>assistant</code> is deployed. Then ask again.</> : ' Please ask an admin to switch it on.'}
+          <b>The assistant is not switched on yet.</b>{isAdmin(profile) ? <> It needs a key from Anthropic: in Supabase open <i>Edge Functions → Secrets</i> and add <code>ANTHROPIC_API_KEY</code>.</> : <> Ask an admin to switch it on.</>}
         </Alert></div>
       )}
-      <Card data-tour="chat" className="flex min-h-0 flex-1 flex-col">
-        <div className="scroll-thin flex-1 space-y-4 overflow-y-auto p-5">
-          {!msgs.length ? (
-            <div className="mx-auto max-w-2xl py-6 text-center">
-              <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-neon text-ink"><Sparkles size={22} /></span>
-              <div className="mt-3 font-display text-2xl font-semibold ">What do you want to know?</div>
-              <div data-tour="suggestions" className="mt-5 grid gap-2 sm:grid-cols-2">
-                {SUGGEST.map(s => <button key={s} onClick={() => ask(s)} className="rounded-lg border border-line bg-paper/60 px-3 py-2.5 text-left text-sm hover:border-ink/30 hover:bg-paper">{s}</button>)}
+      <div className="flex min-h-0 flex-1 gap-4">
+        {showThreads && (
+          <Card className="hidden w-72 shrink-0 flex-col overflow-hidden sm:flex" data-tour="threads">
+            <div className="border-b border-line bg-paper/70 px-3 py-2 text-sm font-semibold">Your conversations</div>
+            <div className="scroll-thin flex-1 overflow-y-auto">
+              {threads.length === 0 ? <div className="px-3 py-4 text-sm text-muted">None yet. They are kept here, for you only.</div> : threads.map(t => (
+                <div key={t.id} className={cx('group flex items-start gap-1 border-b border-line px-3 py-2 text-sm hover:bg-paper/60', t.id === threadId && 'bg-neon-soft')}>
+                  <button onClick={() => openThread(t.id)} className="min-w-0 flex-1 text-left"><span className="line-clamp-2" dir="auto">{t.title}</span><span className="text-xs text-muted">{new Date(t.updated_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span></button>
+                  <button onClick={() => removeThread(t.id)} className="rounded p-1 text-faint opacity-0 hover:bg-black/5 hover:text-danger group-hover:opacity-100" aria-label="Delete"><Trash2 size={13} /></button>
+                </div>))}
+            </div>
+            {usage && <div className="border-t border-line px-3 py-2 text-xs text-muted">Last 30 days: {usage.questions} questions by {usage.people} {usage.people === 1 ? 'person' : 'people'} · {Math.round((usage.tokens_in + usage.tokens_out) / 1000).toLocaleString()}k tokens</div>}
+          </Card>
+        )}
+        <Card data-tour="chat" className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="scroll-thin flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+            {!msgs.length ? (
+              <div className="mx-auto max-w-3xl py-4">
+                <div className="text-center">
+                  <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-neon text-ink"><Sparkles size={22} /></span>
+                  <div className="mt-3 font-display text-2xl font-semibold">What do you want to know?</div>
+                  <p className="mx-auto mt-1 max-w-xl text-sm text-muted">Questions, reports you can download as Excel or PDF, charts, what deserves your attention, and how to do anything in Tony Next.</p>
+                </div>
+                <div data-tour="suggestions" className="mt-6 grid gap-4 sm:grid-cols-2">
+                  {STARTERS.map(g => (
+                    <div key={g.group}><div className="label-caps mb-1.5 text-muted">{g.group}</div>
+                      <div className="space-y-1.5">{g.items.map(s => <button key={s} onClick={() => ask(s)} className="block w-full rounded-lg border border-line bg-paper/60 px-3 py-2 text-left text-sm hover:border-ink/40 hover:bg-paper">{s}</button>)}</div></div>))}
+                </div>
               </div>
-            </div>
-          ) : msgs.map((m, i) => (
-            <div key={i} className={cx('flex gap-3', m.role === 'user' && 'justify-end')}>
-              {m.role === 'assistant' && <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink text-neon"><Bot size={15} /></span>}
-              <div className={cx('max-w-[80%] rounded-2xl px-4 py-2.5 text-sm', m.role === 'user' ? 'bg-ink text-white' : 'bg-paper')}>{m.role === 'user' ? <span className="whitespace-pre-line">{m.content}</span> : <Rich text={m.content} />}</div>
-            </div>
-          ))}
-          {busy && <div className="flex gap-3"><span className="flex h-7 w-7 items-center justify-center rounded-full bg-ink text-neon"><Bot size={15} /></span><div className="rounded-2xl bg-paper px-4 py-3 text-sm text-muted"><span className="animate-pulse">Looking into the data…</span></div></div>}
-          {err && <Alert>{err}</Alert>}
-          <div ref={end} />
-        </div>
-        <form data-tour="ask" onSubmit={submit} className="flex gap-2 border-t border-line p-3">
-          <textarea rows={1} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(draft) } }}
-            placeholder="Ask a question…" className="min-h-10 flex-1 resize-none rounded-lg border border-line bg-card px-3 py-2 text-sm outline-none focus:border-ink" />
-          <Button variant="primary" type="submit" disabled={!draft.trim() || busy} aria-label="Send"><Send size={16} /></Button>
-        </form>
-      </Card>
+            ) : msgs.map((m, i) => (
+              <div key={i} className={cx('flex gap-3', m.role === 'user' && 'justify-end')}>
+                {m.role === 'assistant' && <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink text-neon"><Bot size={15} /></span>}
+                {m.role === 'user' ? <div className="max-w-[85%] rounded-2xl bg-ink px-4 py-2.5 text-sm text-white" dir="auto"><span className="whitespace-pre-line">{m.content}</span></div> : (
+                  <div className="min-w-0 flex-1 text-sm">
+                    {m.content && <div className="rounded-2xl bg-paper px-4 py-2.5" dir="auto"><Rich text={m.content} onPlayer={setPlayer} /></div>}
+                    {m.blocks?.map(b => (b.type === 'table' ? <TableView key={b.id} block={b} brand={brand} onPlayer={setPlayer} /> : <ChartView key={b.id} block={b} />))}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                      {i === msgs.length - 1 && !busy && m.followups?.map(f => <button key={f} onClick={() => ask(f)} dir="auto" className="rounded-full border border-line bg-card px-3 py-1 text-xs font-semibold hover:border-ink">{f}</button>)}
+                      {m.content && <button onClick={() => copy(i, m.content)} className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-faint hover:text-text" aria-label="Copy the answer">{copied === i ? <Check size={12} /> : <Copy size={12} />}</button>}
+                      {m.usage && <span className="text-[11px] text-faint">{m.usage.queries} {m.usage.queries === 1 ? 'query' : 'queries'} · {m.usage.seconds}s</span>}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+            {busy && (
+              <div className="flex gap-3"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink text-neon"><Bot size={15} /></span>
+                <div className="min-w-0 flex-1 text-sm">
+                  <div className="rounded-2xl bg-paper px-4 py-3 text-muted">
+                    {steps.slice(0, -1).map((s, i) => <div key={i} className="flex items-center gap-2 text-xs" dir="auto"><Check size={12} className="shrink-0 text-good" />{s}</div>)}
+                    <div className="animate-pulse" dir="auto">{steps[steps.length - 1] ?? 'Thinking about the question'}…</div>
+                  </div>
+                  {live.map(b => (b.type === 'table' ? <TableView key={b.id} block={b} brand={brand} onPlayer={setPlayer} /> : <ChartView key={b.id} block={b} />))}
+                </div>
+              </div>
+            )}
+            {err && <Alert>{err}</Alert>}
+            <div ref={end} />
+          </div>
+          <form data-tour="ask" onSubmit={submit} className="flex gap-2 border-t border-line p-3">
+            <textarea rows={1} dir="auto" value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(draft) } }}
+              placeholder="Ask a question, ask for a report, or ask how to do something…" className="max-h-40 min-h-10 flex-1 resize-y rounded-lg border border-line bg-card px-3 py-2 text-sm outline-none focus:border-ink" />
+            {busy ? <Button type="button" onClick={() => abort.current?.abort()} aria-label="Stop"><Square size={15} /></Button>
+              : <Button variant="primary" type="submit" disabled={!draft.trim()} aria-label="Send"><Send size={16} /></Button>}
+          </form>
+        </Card>
+      </div>
+      {player && <PlayerDrawer playerId={player} onClose={() => setPlayer(null)} onOpenOther={setPlayer} />}
     </div>
   )
 }

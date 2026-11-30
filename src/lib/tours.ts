@@ -158,8 +158,11 @@ export const STAFF_TOURS: TourMap = {
     { target: 'showcases', title: 'The link', body: 'Copy the link and send it. The club opens it without signing in. Switch it off or set an end date at any time; you see how many times it was opened.' },
   ],
   assistant: [
-    { target: 'suggestions', title: 'Ask anything', body: 'Start with one of these, or write your own question in any language.' },
-    { target: 'ask', title: 'Your question', body: 'Enter sends, Shift+Enter starts a new line. The assistant only reads the data you are allowed to see.' },
+    { title: 'An analyst at your side', body: 'The assistant knows the programme\'s data and this application. It reads only what you may see and never changes anything.' },
+    { target: 'suggestions', title: 'Four kinds of help', body: 'Keep ahead (what needs attention, contradictions, contracts), reports you download as Excel or PDF, questions about why a number is what it is, and how to do something in Tony Next. Click one to try, or write your own in any language.' },
+    { target: 'ask', title: 'Ask', body: 'Write a question, ask for a report ("as a table"), or ask how to do something. Enter sends, Shift+Enter starts a new line. While it works you see each step it takes.' },
+    { target: 'chat', title: 'The answer', body: 'A short answer first, then tables you can sort and download, charts, and links: a player\'s name opens his card, a screen name takes you there. Buttons under the answer offer the next questions.' },
+    { target: 'page-actions', title: 'Your conversations', body: 'Conversations are kept for you only. Reopen one to go on where you stopped, or start a new one.' },
   ],
   sync: [
     { target: 'sync-status', title: 'Connection', body: 'Whether Tony Next is connected to the SharePoint Talent folder, and when it last read it.' },
