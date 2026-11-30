@@ -10,6 +10,7 @@ export type Text = string | readonly [string, string]   // English, or [English,
 export interface TourStep { target?: string; title: Text; body: Text }
 export type TourMap = Record<string, TourStep[]>
 
+const MAX_WAITS_FOR_DATA = 10 // seven seconds at most, then the tour starts with what is on the screen
 interface Labels { next: string; back: string; skip: string; done: string; of: string }
 const EN: Labels = { next: 'Next', back: 'Back', skip: 'Skip tour', done: 'Done', of: 'of' }
 const RW: Labels = { next: 'Komeza', back: 'Subira inyuma', skip: 'Simbuka', done: 'Ndabyumvise', of: 'muri' }
@@ -37,8 +38,11 @@ export function TourProvider({ tours, screen, seen, onSeen, lang = 'en', childre
   useEffect(() => {
     if (!screen || !tours[screen] || done.current.has(screen)) return
     let t = 0
+    let waited = 0
     const attempt = () => {
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) { t = window.setTimeout(attempt, 1500); return }
+      // the screen is still loading its data: the parts the tour points at are not there yet
+      if (document.querySelector('[data-loading]') && waited < MAX_WAITS_FOR_DATA) { waited += 1; t = window.setTimeout(attempt, 700); return }
       if (!done.current.has(screen)) begin(screen)
     }
     t = window.setTimeout(attempt, 900)

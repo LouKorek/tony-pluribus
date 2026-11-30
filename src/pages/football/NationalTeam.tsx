@@ -135,7 +135,7 @@ export default function NationalTeamPage() {
                 </tr></thead>
                 <tbody>{players.map(p => (
                   <tr key={p.id} className="border-b border-line last:border-0 hover:bg-paper/50">
-                    <td className="px-3 py-2"><button onClick={() => setOpen(p.id)} className="font-semibold hover:text-royal">{p.name}</button> <span className="text-xs text-faint">{p.birth_year ?? ''}</span></td>
+                    <td className="px-3 py-2"><button onClick={() => setOpen(p.id)} className="text-left font-semibold hover:text-royal">{p.name}</button> <span className="text-xs text-faint">{p.birth_year ?? ''}</span></td>
                     <td className="px-3 py-2 text-muted">{p.tony ?? '—'}</td>
                     <td className="px-3 py-2">{[...p.teams].sort().map(t => <span key={t} className="mr-1"><Badge tone={t.endsWith('?') ? 'neutral' : 'dark'}>{t.endsWith('?') ? `${t.slice(0, -1)} · by age` : `Rwanda ${t}`}</Badge></span>)}</td>
                     <td className="px-3 py-2 text-right font-semibold">{p.callups}</td>
@@ -162,7 +162,7 @@ export default function NationalTeamPage() {
                 </tr></thead>
                 <tbody>{callups.map(c => (
                   <tr key={c.id} className={cx('border-b border-line last:border-0 hover:bg-paper/50', c.status === 'withdrawn' && 'opacity-60')}>
-                    <td className="px-3 py-2"><button onClick={() => setOpen(c.player_id)} className="font-semibold hover:text-royal">{pname(c)}</button><div className="text-xs text-muted">{c.tony_team ?? ''}</div></td>
+                    <td className="px-3 py-2"><button onClick={() => setOpen(c.player_id)} className="text-left font-semibold hover:text-royal">{pname(c)}</button><div className="text-xs text-muted">{c.tony_team ?? ''}</div></td>
                     <td className="px-3 py-2">
                       {c.team_guessed && canEdit && c.source !== 'sheet' ? (
                         <span className="inline-flex flex-wrap items-center gap-1" title="The sheets say NT, not which team. Confirm the one guessed from his age, or pick another.">
@@ -197,7 +197,7 @@ export default function NationalTeamPage() {
                 <tbody>{appearances.map(a => (
                   <tr key={a.id} className="border-b border-line last:border-0 hover:bg-paper/50">
                     <td className="whitespace-nowrap px-3 py-2">{fmt(a.played_on) || '—'}</td>
-                    <td className="px-3 py-2"><button onClick={() => setOpen(a.player_id)} className="font-semibold hover:text-royal">{pname(a)}</button></td>
+                    <td className="px-3 py-2"><button onClick={() => setOpen(a.player_id)} className="text-left font-semibold hover:text-royal">{pname(a)}</button></td>
                     <td className="px-3 py-2">{a.nt_team ? `Rwanda ${a.nt_team}` : '—'}</td>
                     <td className="px-3 py-2">{a.opponent ?? '—'}</td>
                     <td className="px-3 py-2 text-muted">{a.competition ?? '—'}{a.notes && <div className="text-xs">{a.notes}</div>}</td>

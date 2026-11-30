@@ -122,7 +122,7 @@ export function Alert({ tone = 'bad', children }: { tone?: 'bad' | 'good' | 'inf
 }
 
 export function Spinner() {
-  return <div className="flex h-full min-h-[40vh] items-center justify-center text-muted"><Loader2 className="animate-spin" /></div>
+  return <div data-loading className="flex h-full min-h-[40vh] items-center justify-center text-muted"><Loader2 className="animate-spin" /></div>
 }
 
 export function Stat({ label, value, sub, accent }: { label: string; value: ReactNode; sub?: ReactNode; accent?: boolean }) {
