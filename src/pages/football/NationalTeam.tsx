@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Check, Download, FileSpreadsheet, FileText, Flag, FolderSync, Pencil, Plus } from 'lucide-react'
 import { supabase, errMsg } from '../../lib/supabase'
-import { useAuth } from '../../lib/auth'
+import { useAuth, isAdmin } from '../../lib/auth'
 import { useFileLinks } from '../../lib/teams'
 import { today } from '../../lib/day'
 import { Alert, Badge, Button, Card, DeleteButton, Empty, Field, Input, Modal, PageHeader, SearchInput, Segmented, Select, Spinner, Stat, Textarea, cx } from '../../components/ui'
@@ -216,7 +216,7 @@ export default function NationalTeamPage() {
           </Card>
         )}
 
-        {tab === 'folder' && <FolderTab data={data} onError={setErr} />}
+        {tab === 'folder' && <FolderTab data={data} onError={setErr} onChanged={load} />}
       </>)}
 
       {editing && <CallupModal row={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load() }} />}
@@ -227,9 +227,21 @@ export default function NationalTeamPage() {
 }
 
 /** the synced folder: what the system found there, and the workbook to keep in it */
-function FolderTab({ data, onError }: { data: Overview; onError: (e: string | null) => void }) {
+function FolderTab({ data, onError, onChanged }: { data: Overview; onError: (e: string | null) => void; onChanged: () => void }) {
+  const { profile } = useAuth()
   const links = useFileLinks(data.files.map(f => f.id))
   const [busy, setBusy] = useState(false)
+  const [making, setMaking] = useState(false)
+  const [made, setMade] = useState<string | null>(null)
+  // the system creates the folder and puts the empty workbook in it; nothing that is already there is touched
+  const create = async () => {
+    setMaking(true); onError(null)
+    const { data: out, error } = await supabase.functions.invoke('nt-folder', { body: {} })
+    const res = (out ?? (error && 'context' in error ? await (error.context as Response).json().catch(() => null) : null)) as { folder?: string; workbook?: string; message?: string; error?: string } | null
+    setMaking(false)
+    if (res?.workbook) { setMade(`${res.folder === 'created' ? 'The folder was created' : 'The folder was already there'}, and ${res.workbook === 'created' ? 'the workbook is in it now' : 'its workbook was left as it is'}. It appears here after the next sync, in a few minutes.`); onChanged(); return }
+    onError(res?.message ?? res?.error ?? (error ? error.message : 'The folder could not be created'))
+  }
   const download = async () => {
     setBusy(true)
     try { await downloadWorkbook(data) } catch (e) { onError(e instanceof Error ? e.message : String(e)) }
@@ -248,6 +260,8 @@ function FolderTab({ data, onError }: { data: Overview; onError: (e: string | nu
                 : wb.read_at ? <>The workbook was read on {new Date(wb.read_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}: <b>{wb.rows ?? 0} rows</b>.</>
                   : <>The workbook was found and waits to be read; it takes a few minutes.</>}
         </div>
+        {made && <div className="mt-3"><Alert tone="good">{made}</Alert></div>}
+        {isAdmin(profile) && (!data.folder || !wb) && !made && <Button variant="dark" className="mt-3" loading={making} onClick={create}><FolderSync size={16} /> Create it in SharePoint for me</Button>}
         <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm">
           <li><b>One workbook</b> with two sheets. <b>Call-ups</b>: Player · National team · Event · From · To · Status · Notes · Link. <b>Appearances</b>: Player · Date · National team · Opponent · Competition · Started · Minutes · Goals · Assists · Notes.</li>
           <li><b>Write the player's name as in the squad list.</b> A name the system cannot place waits in <Link to="/review?area=squads" className="font-semibold text-royal hover:underline">Review</Link> until someone says who it is.</li>

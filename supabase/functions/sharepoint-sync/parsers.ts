@@ -577,9 +577,11 @@ export function parseNational(wb: XLSX.WorkBook): Parsed {
   const notes: string[] = []
   const callups: Record<string, unknown>[] = []
   const appearances: Record<string, unknown>[] = []
+  let sheets = 0
   for (const name of wb.SheetNames) {
     const sheet = ntSheet(sheetRows(wb, name))
     if (!sheet) continue
+    sheets += 1
     const { cols, body } = sheet
     const cell = (r: Row, k: string) => (k in cols ? r[cols[k]] ?? null : null)
     const text = (r: Row, k: string) => str(cell(r, k))
@@ -600,7 +602,7 @@ export function parseNational(wb: XLSX.WorkBook): Parsed {
       }
     }
   }
-  if (!callups.length && !appearances.length) notes.push('No call-ups or appearances found: the sheets need a "Player" column and a "From" or a "Date" column')
+  if (!sheets) notes.push('No sheet with a "Player" column and a "From" or a "Date" column was found')
   return { payload: { callups, appearances }, rows: callups.length + appearances.length, notes }
 }
 
