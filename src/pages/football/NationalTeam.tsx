@@ -5,7 +5,7 @@ import { supabase, errMsg } from '../../lib/supabase'
 import { useAuth, isAdmin } from '../../lib/auth'
 import { useFileLinks } from '../../lib/teams'
 import { today } from '../../lib/day'
-import { Alert, Badge, Button, Card, DeleteButton, Empty, Field, Input, Modal, PageHeader, SearchInput, Segmented, Select, Spinner, Stat, Textarea, cx } from '../../components/ui'
+import { Alert, Badge, Button, Card, DeleteButton, Empty, Field, Input, Modal, PageHeader, SearchInput, Segmented, Select, Spinner, Stat, Textarea, cx, scrollX } from '../../components/ui'
 import { PlayerDrawer } from '../scouting/Players'
 
 type Status = 'called' | 'joined' | 'withdrawn' | 'standby'
@@ -99,7 +99,7 @@ export default function NationalTeamPage() {
       {err && <div className="mb-4"><Alert>{err}</Alert></div>}
 
       {!data ? <Spinner /> : (<>
-        <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5" data-tour="nt-stats">
+        <div className="mb-5 grid grid-cols-2 gap-3 max-sm:[&>*:first-child]:col-span-2 lg:grid-cols-5" data-tour="nt-stats">
           <Stat label="Players called up" value={players.length} accent sub={season === 'all' ? 'since the records start' : `in ${season.replace('-20', '/')}`} />
           <Stat label="With a national team now" value={away.length} sub={away.length ? away.slice(0, 3).map(c => pname(c).split(' ')[0]).join(', ') + (away.length > 3 ? '…' : '') : 'no one at the moment'} />
           <Stat label="Call-ups" value={live.length} sub={`${live.reduce((s, c) => s + days(c), 0)} days away in all`} />
@@ -130,7 +130,7 @@ export default function NationalTeamPage() {
         {tab === 'players' && (
           <Card className="overflow-hidden" data-tour="nt-table">
             {players.length === 0 ? <Empty icon={<Flag size={20} />} title="No call-ups yet">A call-up appears here as soon as a presence sheet marks a player NT, the workbook in the National Team folder lists him, or you add one.</Empty> : (
-              <div className="scroll-thin overflow-x-auto"><table className="w-full text-sm">
+              <div ref={scrollX} data-pin="" className="scroll-thin scroll-x"><table className="w-full text-sm">
                 <thead><tr className="border-b border-line bg-paper/70 text-left text-xs uppercase tracking-wide text-muted">
                   {['Player', 'Tony team', 'National team', 'Call-ups', 'Days away', 'Sessions missed', 'Matches missed', 'Appearances', 'Minutes', 'Goals', 'Last call-up'].map((h, i) => <th key={h} className={cx('whitespace-nowrap px-3 py-2.5 font-semibold', i > 2 && i < 10 && 'text-right')}>{h}</th>)}
                 </tr></thead>
@@ -157,7 +157,7 @@ export default function NationalTeamPage() {
         {tab === 'callups' && (
           <Card className="overflow-hidden" data-tour="nt-table">
             {callups.length === 0 ? <Empty icon={<Flag size={20} />} title="No call-ups here">Change the filters, or add a call-up.</Empty> : (
-              <div className="scroll-thin overflow-x-auto"><table className="w-full text-sm">
+              <div ref={scrollX} data-pin="" className="scroll-thin scroll-x"><table className="w-full text-sm">
                 <thead><tr className="border-b border-line bg-paper/70 text-left text-xs uppercase tracking-wide text-muted">
                   {['Player', 'National team', 'Called for', 'Dates', 'Status', 'Missed at Tony', 'From', ''].map(h => <th key={h} className="whitespace-nowrap px-3 py-2.5 font-semibold">{h}</th>)}
                 </tr></thead>
@@ -197,7 +197,7 @@ export default function NationalTeamPage() {
         {tab === 'appearances' && (
           <Card className="overflow-hidden" data-tour="nt-table">
             {appearances.length === 0 ? <Empty icon={<Flag size={20} />} title="No appearances recorded">The presence sheets show that a player was away, not what he played. Add his matches for Rwanda here, or in the Appearances sheet of the workbook in the National Team folder.</Empty> : (
-              <div className="scroll-thin overflow-x-auto"><table className="w-full text-sm">
+              <div ref={scrollX} data-pin="" className="scroll-thin scroll-x"><table className="w-full text-sm">
                 <thead><tr className="border-b border-line bg-paper/70 text-left text-xs uppercase tracking-wide text-muted">
                   {['Date', 'Player', 'National team', 'Opponent', 'Competition', 'Started', 'Minutes', 'Goals', 'Assists', ''].map((h, i) => <th key={h} className={cx('whitespace-nowrap px-3 py-2.5 font-semibold', i > 5 && i < 9 && 'text-right')}>{h}</th>)}
                 </tr></thead>

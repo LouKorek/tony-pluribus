@@ -6,7 +6,7 @@ import { useCurrency } from '../../lib/brand'
 import { useFileLinks } from '../../lib/teams'
 import { fetchAll } from '../../lib/paged'
 import { thisMonth, today } from '../../lib/day'
-import { Alert, Button, Card, DeleteButton, Empty, Field, Input, Modal, MultiSelect, PageHeader, SearchInput, Select, Spinner, Stat, cx, useDebounced } from '../../components/ui'
+import { Alert, Button, Card, DeleteButton, Empty, Field, Input, Modal, MultiSelect, PageHeader, SearchInput, Select, Spinner, Stat, cx, useDebounced, scrollX } from '../../components/ui'
 
 interface Account { id: string; name: string; kind: string; currency: string; holder: string | null }
 interface Tx { id: string; account_id: string; day: string; amount_out: number; amount_in: number; description: string | null; type: string | null; subtype: string | null; payee: string | null; invoice_ref: string | null; file_id: string | null; balance: number | null }
@@ -107,7 +107,7 @@ export default function FinancePage() {
       )}
       <Card data-tour="fin-table" className="overflow-hidden">
         {!rows ? <Spinner /> : !shown.length ? <Empty icon={<Wallet size={20} />} title="No entries" /> : (
-          <div className="overflow-x-auto">
+          <div ref={scrollX} data-pin="" className="scroll-thin scroll-x">
             <table className="w-full min-w-[960px] text-sm">
               <thead><tr className="border-b border-line bg-paper/70 text-left text-xs text-muted">{['Date', 'Account', 'Description', 'Type', 'Payee', 'Out', 'In', 'Balance', 'Receipt'].map((h, i) => <th key={h} className={cx('px-3 py-2.5 font-semibold', i >= 5 && i <= 7 && 'text-right')}>{h}</th>)}</tr></thead>
               <tbody>{shown.map(r => (

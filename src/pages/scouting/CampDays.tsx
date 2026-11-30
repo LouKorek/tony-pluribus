@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CalendarDays, Check, Plus, Trash2 } from 'lucide-react'
 import { supabase, errMsg } from '../../lib/supabase'
 import { type Camp, type Participant, type Player, fmtDate } from '../../lib/scouting'
-import { Alert, Badge, Button, Card, Field, Input, Modal, Select, cx } from '../../components/ui'
+import { Alert, Badge, Button, Card, Field, Input, Modal, Select, cx, scrollX } from '../../components/ui'
 
 interface Day { id: string; camp_id: string; day_date: string; start_time: string | null; end_time: string | null; capacity_players: number | null; notes: string | null }
 interface Booking { id: string; camp_id: string; academy_id: string; day_id: string | null; report_time: string | null; players_expected: number | null; status: 'proposed' | 'confirmed' | 'change_requested' | 'declined' | 'arrived'; coach_note: string | null; staff_note: string | null; confirmed_at: string | null; arrived_at: string | null }
@@ -90,7 +90,7 @@ export function CampDaysPanel({ camp, rows, canEdit, academyName }: { camp: Camp
             <div>
               <div className="label-caps mb-2 text-muted">Academies in this camp</div>
               {academies.length === 0 ? <p className="text-sm text-muted">No academy has players in this camp yet.</p> : (
-                <div className="overflow-x-auto">
+                <div ref={scrollX} data-pin="" className="scroll-thin scroll-x">
                   <table className="w-full min-w-[640px] text-left text-sm">
                     <thead><tr className="border-b border-line text-xs text-muted"><th className="py-1.5 pr-3 font-semibold">Academy</th><th className="py-1.5 pr-3 font-semibold">Players</th><th className="py-1.5 pr-3 font-semibold">Day</th><th className="py-1.5 pr-3 font-semibold">Report at</th><th className="py-1.5 pr-3 font-semibold">Coach</th><th className="py-1.5 font-semibold" /></tr></thead>
                     <tbody>

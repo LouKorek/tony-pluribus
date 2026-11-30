@@ -6,7 +6,7 @@ import { APP_NAME } from '../lib/brand'
 import { supabase, ROLE_LABEL, ROLE_HINT, USERNAME_RE, errMsg, type Academy, type District, type Profile, type Region, type Role, type Status } from '../lib/supabase'
 import { startViewAs } from '../lib/viewAs'
 import { useAuth } from '../lib/auth'
-import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, MultiSelect, PageHeader, Select, Spinner, cx, generatePassword } from '../components/ui'
+import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, MultiSelect, PageHeader, Select, Spinner, cx, generatePassword, scrollX } from '../components/ui'
 
 const ROLES: Role[] = ['owner', 'admin', 'staff', 'scout', 'observer', 'coach']
 const statusTone: Record<Status, 'good' | 'warn' | 'bad'> = { active: 'good', pending: 'warn', locked: 'bad' }
@@ -81,7 +81,7 @@ export default function UsersPage() {
       {viewErr && <div className="mb-4"><Alert>{viewErr}</Alert></div>}
 
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div data-tour="tabs" className="flex gap-1 rounded-lg bg-black/5 p-1">
+        <div data-tour="tabs" className="flex max-w-full flex-wrap gap-1 rounded-lg bg-black/5 p-1">
           {(['pending', 'active', 'locked', 'all'] as const).map(t => (
             <button key={t} onClick={() => setTab(t)} className={cx('flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold capitalize transition-colors', tab === t ? 'bg-card text-text shadow-sm' : 'text-muted hover:text-text')}>
               {t}
@@ -101,7 +101,7 @@ export default function UsersPage() {
             {tab === 'pending' ? 'Coaches who sign up through the link appear here.' : 'Try another tab or clear the search.'}
           </Empty>
         ) : (
-          <div className="overflow-x-auto">
+          <div ref={scrollX} data-pin="" className="scroll-thin scroll-x">
             <table className="w-full min-w-[760px] text-left text-sm">
               <thead>
                 <tr className="border-b border-line bg-paper/70 text-xs text-muted">
@@ -365,7 +365,7 @@ export function EditUserModal({ teams, user, me, academies, districts, regions, 
         {pending && user.requested_academy && <Alert tone="warn">The coach could not find the academy and wrote: <b>{user.requested_academy}</b>. Pick it below or add it.</Alert>}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Full name"><Input value={f.full_name} onChange={e => setF({ ...f, full_name: e.target.value })} /></Field>
-          <Field label="Phone"><Input value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></Field>
+          <Field label="Phone"><Input type="tel" inputMode="tel" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></Field>
         </div>
         {!self && <Field label="Role"><RolePicker value={f.role} myRole={me?.role} onChange={role => setF({ ...f, role })} /></Field>}
         {f.role === 'coach' && <Field label="Academy" required><AcademyPicker value={f.academy_id} onChange={academy_id => setF({ ...f, academy_id })} academies={academies} districts={districts} onAdded={onAcademyAdded} suggestion={user.requested_academy} /></Field>}

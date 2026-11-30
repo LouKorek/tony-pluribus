@@ -8,7 +8,7 @@ import {
   useRefData, POOL_LABEL, POOL_ORDER, STAGE_SHORT, DECISION_LABEL, PSTATUS_LABEL, fmtDate, fullName, ageGroupFor,
   type Camp, type Participant, type Player, type PoolStatus,
 } from '../../lib/scouting'
-import { Alert, Badge, Button, Card, Drawer, Empty, Field, Input, Modal, MultiSelect, PageHeader, SearchInput, Select, Spinner, Td, Textarea, Th, cx, useDebounced } from '../../components/ui'
+import { Alert, Badge, Button, Card, Drawer, Empty, Field, Input, Modal, MultiSelect, PageHeader, SearchInput, Select, Spinner, Td, Textarea, Th, cx, useDebounced, scrollX } from '../../components/ui'
 
 export const poolTone = (s: PoolStatus) => ({
   academy_squad: 'neutral', submitted: 'info', observed: 'neutral', province_final: 'neon', national_final: 'dark',
@@ -61,7 +61,7 @@ export default function PlayersPage() {
 
       <Card className="overflow-hidden">
         {!rows ? <Spinner /> : rows.length === 0 ? <Empty icon={<Users2 size={20} />} title="No players yet">Players appear here when they are added to a camp, submitted by a coach, or loaded from past seasons.</Empty> : (
-          <div className="overflow-x-auto">
+          <div ref={scrollX} data-pin="" className="scroll-thin scroll-x">
             <table className="w-full min-w-[820px] text-sm">
               <thead className="border-b border-line bg-paper/70"><tr><Th>Player</Th><Th>Born</Th><Th>Group{viewSeason ? ` ${viewSeason.label.replace('-20', '/')}` : ''}</Th><Th>Academy</Th><Th>District</Th><Th>Position</Th><Th>Status</Th></tr></thead>
               <tbody>{rows.map(p => (
@@ -239,14 +239,14 @@ export function PlayerDrawer({ playerId, onClose, onSaved, onOpenOther }: { play
             <Field label="First name"><Input value={f.first_name ?? ''} onChange={set('first_name')} disabled={!canEdit} /></Field>
             <Field label="Last name"><Input value={f.last_name ?? ''} onChange={set('last_name')} disabled={!canEdit} /></Field>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <Field label="Birth year"><Input type="number" value={f.birth_year ?? ''} onChange={set('birth_year')} disabled={!canEdit} /></Field>
             <Field label="Date of birth"><Input type="date" value={f.birth_date ?? ''} onChange={set('birth_date')} disabled={!canEdit} /></Field>
-            <Field label="Age check">
+            <div className="col-span-2 sm:col-span-1"><Field label="Age check">
               <Select value={f.age_status} onChange={set('age_status')} disabled={!canEdit}>
                 <option value="declared">Declared</option><option value="doubtful">Doubtful</option><option value="verified">Verified (birth certificate)</option>
               </Select>
-            </Field>
+            </Field></div>
           </div>
           <div className="grid grid-cols-3 gap-3">
             <div className="col-span-2"><Field label="Academy"><AcademySelect value={f.academy_id ?? ''} onChange={v => setF({ ...f, academy_id: v })} disabled={!canEdit} /></Field></div>
@@ -259,7 +259,7 @@ export function PlayerDrawer({ playerId, onClose, onSaved, onOpenOther }: { play
           <Field label="Positions"><Input value={f.positions ?? ''} onChange={set('positions')} disabled={!canEdit} placeholder="CB / CM (LEFT)" /></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Parent / guardian"><Input value={f.guardian_name ?? ''} onChange={set('guardian_name')} disabled={!canEdit} /></Field>
-            <Field label="Guardian phone"><Input value={f.guardian_phone ?? ''} onChange={set('guardian_phone')} disabled={!canEdit} /></Field>
+            <Field label="Guardian phone"><Input type="tel" inputMode="tel" value={f.guardian_phone ?? ''} onChange={set('guardian_phone')} disabled={!canEdit} /></Field>
           </div>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-royal" checked={!!f.guardian_consent} onChange={e => setF({ ...f, guardian_consent: e.target.checked })} disabled={!canEdit} /> Guardian consent received</label>
           {p.coach_notes && <Field label="Academy coach's notes"><div className="rounded-lg bg-paper p-3 text-sm">{p.coach_notes}</div></Field>}

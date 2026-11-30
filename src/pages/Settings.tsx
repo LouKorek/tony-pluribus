@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Save, Trophy } from 'lucide-react'
 import { supabase, errMsg, type AgeGroup, type District, type Region } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
-import { Alert, Badge, Button, Card, Field, Input, Modal, PageHeader, SearchInput, Select, Textarea, cx } from '../components/ui'
+import { Alert, Badge, Button, Card, Field, Input, Modal, PageHeader, SearchInput, Select, Textarea, cx, scrollX } from '../components/ui'
 import { LANGUAGE_NAMES, Logo, useGeo, type Partner, type ProjectSettings } from '../lib/brand'
 import { clearCache } from '../lib/offline'
 import { BASE_STRINGS } from './coach/i18n'
@@ -247,7 +247,7 @@ function PointsCard({ projectId }: { projectId: string | undefined }) {
       </div>
 
       <div className="mt-4 grid gap-5 lg:grid-cols-[1fr_280px]">
-        <div className="overflow-x-auto">
+        <div ref={scrollX} data-pin="" className="scroll-thin scroll-x">
           <table className="w-full text-sm">
             <thead className="border-b border-line text-left text-xs text-muted"><tr><th className="py-1.5 pr-2">Action</th><th className="py-1.5 pr-2 text-right">Points</th><th className="py-1.5 pr-2">Cap</th><th className="py-1.5">On</th></tr></thead>
             <tbody className="divide-y divide-line">
@@ -392,15 +392,16 @@ function StringsModal({ projectId, lang, onClose }: { projectId: string; lang: s
       <p className="mb-3 text-sm text-muted">Every text of the coach portal. Leave a line empty to keep the built-in text ({lang === 'rw' ? 'Kinyarwanda draft' : 'English'}).</p>
       {msg && <div className="mb-3"><Alert tone={msg.startsWith('Saved') ? 'good' : 'bad'}>{msg}</Alert></div>}
       <SearchInput value={q} onChange={setQ} placeholder="Find a text" className="mb-3" />
-      <div className="max-h-[60vh] overflow-y-auto rounded-lg border border-line">
-        <table className="w-full text-sm">
-          <thead className="sticky top-0 bg-paper text-left text-xs text-muted"><tr><th className="px-3 py-2">Key</th><th className="px-3 py-2">Built in</th><th className="px-3 py-2">This project</th></tr></thead>
-          <tbody className="divide-y divide-line">
+      {/* on a phone each text is a small block: the built-in text, and under it the box for this project */}
+      <div className="max-h-[60dvh] overflow-y-auto rounded-lg border border-line">
+        <table className="w-full text-sm max-sm:block">
+          <thead className="sticky top-0 bg-paper text-left text-xs text-muted max-sm:hidden"><tr><th className="px-3 py-2">Key</th><th className="px-3 py-2">Built in</th><th className="px-3 py-2">This project</th></tr></thead>
+          <tbody className="divide-y divide-line max-sm:block">
             {keys.map(k => (
-              <tr key={k}>
-                <td className="px-3 py-1.5 align-top text-xs text-faint">{k}</td>
-                <td className="px-3 py-1.5 align-top text-muted">{base(k)}</td>
-                <td className="px-3 py-1.5 align-top"><Input value={draft[k] ?? ''} placeholder={BASE_STRINGS[k][0]} onChange={e => setDraft(d => ({ ...d, [k]: e.target.value }))} className={cx('h-8 text-sm', (draft[k] ?? '') && 'border-ink')} /></td>
+              <tr key={k} className="max-sm:block max-sm:px-3 max-sm:py-2">
+                <td className="px-3 py-1.5 align-top text-xs text-faint max-sm:hidden">{k}</td>
+                <td className="px-3 py-1.5 align-top text-muted max-sm:block max-sm:px-0 max-sm:pt-0">{base(k)}</td>
+                <td className="px-3 py-1.5 align-top max-sm:block max-sm:px-0 max-sm:pb-0"><Input value={draft[k] ?? ''} placeholder={BASE_STRINGS[k][0]} onChange={e => setDraft(d => ({ ...d, [k]: e.target.value }))} className={cx('h-8 text-sm', (draft[k] ?? '') && 'border-ink')} /></td>
               </tr>
             ))}
           </tbody>

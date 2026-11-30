@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowDown, ArrowUp, Bot, Check, Copy, FileSpreadsheet, History, Plus, Printer, Send, Share2, Sparkles, Square, Trash2 } from 'lucide-react'
 import { supabase, SUPABASE_KEY, SUPABASE_URL } from '../../lib/supabase'
 import { useAuth, isAdmin } from '../../lib/auth'
-import { Alert, Button, Card, PageHeader, Stat, cx } from '../../components/ui'
+import { Alert, Button, Card, Modal, PHONE, Stat, TOUCH, cx, scrollX, useMedia } from '../../components/ui'
 import { PlayerDrawer } from '../scouting/Players'
 import { AiUse } from './AiUse'
 import { downloadExcel, openPrint, type ExportBrand } from '../insights/export'
@@ -25,9 +25,9 @@ const ROWS_SHOWN = 25
 const ROWS_KEPT = 300        // rows of a table kept with the conversation; the full table is built again on request
 const TITLE_CHARS = 70
 const SERIES_COLORS = ['var(--color-ink, #000)', 'var(--color-royal, #004179)', 'var(--color-good, #006144)', 'var(--color-warn, #b45309)']
-const CHART = { width: 640, height: 240, left: 44, bottom: 46, top: 20, right: 8, ticks: 4, labelChars: 12, barGap: 0.25, barMax: 64, flatUpTo: 8, charWidth: 6, valuesUpTo: 16 }
+const CHART = { width: 640, narrow: 300, labelRoom: 36, flatRoom: 56, valueRoom: 18, height: 240, left: 44, bottom: 46, top: 20, right: 8, ticks: 4, labelChars: 12, barGap: 0.25, barMax: 64, flatUpTo: 8, charWidth: 6, valuesUpTo: 16 }
 const TICK_STEPS = [1, 2, 2.5, 5, 10]  // an axis ends on a round number: 97 becomes 100, in steps of 25
-const RANK = { row: 26, label: 250, value: 64, pad: 8, bar: 16, labelChars: 38 }  // a ranking: one horizontal bar a row, its full label beside it
+const RANK = { row: 26, label: 250, labelShare: 0.44, charWidth: 6.6, value: 64, pad: 8, bar: 16 }  // a ranking: one horizontal bar a row, its full label beside it
 const COPIED_MS = 1800
 
 /** What the server needs of an earlier answer: its words, and which tables it showed. */
@@ -92,7 +92,7 @@ function TableView({ block, brand, onPlayer }: { block: TableBlock; brand: Expor
   return (
     <div className="my-3 overflow-hidden rounded-xl border border-line bg-card" dir="ltr">
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-paper/70 px-3 py-2">
-        <div className="min-w-0 flex-1"><div className="truncate font-display text-base font-semibold" dir="auto">{block.title}</div>
+        <div className="min-w-0 flex-1 basis-full sm:basis-0"><div className="font-display text-base font-semibold sm:truncate" dir="auto">{block.title}</div>
           <div className="text-xs text-muted" dir="auto">{(block.rows.length + (block.cut ?? 0)).toLocaleString()} rows{block.more ? ' (there are more: narrow the question)' : ''}{block.note ? ` · ${block.note}` : ''}</div></div>
         <CopyButton run={() => copyBoth(blockChat(block, rows), blockHtml(block, rows))} />
         <Button size="sm" loading={busy} onClick={excel}><FileSpreadsheet size={14} /> Excel</Button>
@@ -100,21 +100,21 @@ function TableView({ block, brand, onPlayer }: { block: TableBlock; brand: Expor
       </div>
       {err && <div className="px-3 pt-2"><Alert>{err}</Alert></div>}
       {block.cut ? <div className="px-3 pt-2 text-xs text-muted">Only the first {block.rows.length} rows were kept with this conversation. Ask again for the full table.</div> : null}
-      <div className="scroll-thin max-h-[420px] overflow-auto">
+      <div ref={scrollX} className="scroll-x scroll-thin max-h-[420px] overflow-y-auto">
         <table className="w-full text-sm">
           <thead className="sticky top-0 bg-card"><tr>{block.columns.map(c => (
-            <th key={c.key} className={cx('cursor-pointer select-none whitespace-nowrap border-b border-line px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted hover:text-text', c.align === 'right' ? 'text-right' : 'text-left')}
+            <th key={c.key} className={cx('cursor-pointer select-none whitespace-nowrap border-b border-line px-3 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted hover:text-text', c.align === 'right' ? 'text-right' : 'text-left')}
               onClick={() => setSort(s => (s?.key === c.key ? (s.up ? { key: c.key, up: false } : null) : { key: c.key, up: true }))}>
               {c.label}{sort?.key === c.key && (sort.up ? <ArrowUp size={11} className="ml-1 inline" /> : <ArrowDown size={11} className="ml-1 inline" />)}
             </th>))}</tr></thead>
           <tbody>{shown.map((r, i) => (
             <tr key={i} className="border-b border-line last:border-0 hover:bg-paper/50">{block.columns.map((c, j) => (
               <td key={c.key} className={cx('px-3 py-1.5', c.align === 'right' && 'text-right tabular-nums')} dir="auto">
-                {j === 0 && typeof r.player_id === 'string' ? <button onClick={() => onPlayer(r.player_id as string)} className="font-semibold hover:text-royal">{fmt(r[c.key])}</button> : fmt(r[c.key])}
+                {j === 0 && typeof r.player_id === 'string' ? <button onClick={() => onPlayer(r.player_id as string)} className="tap-auto -my-1.5 py-1.5 text-left font-semibold hover:text-royal">{fmt(r[c.key])}</button> : fmt(r[c.key])}
               </td>))}</tr>))}</tbody>
         </table>
       </div>
-      {rows.length > ROWS_SHOWN && <button onClick={() => setAll(a => !a)} className="w-full border-t border-line py-2 text-xs font-semibold text-royal hover:bg-paper/60">{all ? 'Show fewer' : `Show all ${rows.length.toLocaleString()} rows`}</button>}
+      {rows.length > ROWS_SHOWN && <button onClick={() => setAll(a => !a)} className="w-full border-t border-line py-2 text-[13px] font-semibold text-royal hover:bg-paper/60">{all ? 'Show fewer' : `Show all ${rows.length.toLocaleString()} rows`}</button>}
     </div>
   )
 }
@@ -122,8 +122,22 @@ function TableView({ block, brand, onPlayer }: { block: TableBlock; brand: Expor
 // ───────── a small chart ─────────
 function ChartView({ block }: { block: ChartBlock }) {
   const drawing = useRef<SVGSVGElement>(null)
-  const { width, left, bottom, top, right, ticks } = CHART
+  const frame = useRef<HTMLDivElement>(null)
+  const [room, setRoom] = useState<number>(CHART.width)
+  // The chart is drawn for the room it has: on a phone it is narrower, so its text stays the size of text.
+  useLayoutEffect(() => {
+    const el = frame.current
+    if (!el) return
+    const fit = () => setRoom(el.clientWidth)
+    fit()
+    const ro = new ResizeObserver(fit); ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const { left, bottom, top, right, ticks } = CHART
+  const width = Math.round(Math.min(CHART.width, Math.max(CHART.narrow, room)))
   const rank = block.kind === 'rank'
+  const rankLabel = Math.min(RANK.label, Math.round(width * RANK.labelShare))
+  const rankChars = Math.floor(rankLabel / RANK.charWidth)
   const n = block.labels.length
   const height = rank ? RANK.pad * 2 + n * RANK.row : CHART.height
   const w = width - left - right, h = height - top - bottom
@@ -132,17 +146,17 @@ function ChartView({ block }: { block: ChartBlock }) {
   const max = rank ? most : (TICK_STEPS.map(m => m * power).find(t => t >= most / ticks) ?? 10 * power) * ticks
   const step = w / Math.max(1, n)
   const y = (v: number) => top + h - (v / max) * h
-  const every = Math.ceil(n / 16)
-  const flat = n <= CHART.flatUpTo                                  // few labels: written straight, under their bar
+  const every = Math.ceil(n / Math.max(3, Math.floor(w / CHART.labelRoom)))
+  const flat = n <= CHART.flatUpTo && step >= CHART.flatRoom        // few labels with room: written straight, under their bar
   const chars = flat ? Math.max(CHART.labelChars, Math.floor(step / CHART.charWidth)) : CHART.labelChars
-  const values = n * block.series.length <= CHART.valuesUpTo        // few marks: each carries its figure
   const bw = Math.min((step * (1 - CHART.barGap)) / block.series.length, CHART.barMax)
+  const values = n * block.series.length <= CHART.valuesUpTo && (block.kind !== 'bar' || bw >= CHART.valueRoom)   // few marks with room: each carries its figure
   const barX = (i: number, si: number) => left + i * step + (step - bw * block.series.length) / 2 + si * bw
   const picture = () => { if (!drawing.current) throw new Error('No chart'); return pictureBlob(chartPicture(drawing.current, block, SERIES_COLORS)) }
   return (
-    <div className="my-3 rounded-xl border border-line bg-card p-3" dir="ltr">
+    <div ref={frame} className="my-3 rounded-xl border border-line bg-card p-3" dir="ltr">
       <div className="flex flex-wrap items-start gap-2">
-        <div className="min-w-0 flex-1"><div className="font-display text-base font-semibold" dir="auto">{block.title}</div>
+        <div className="min-w-0 flex-1 basis-full sm:basis-0"><div className="font-display text-base font-semibold" dir="auto">{block.title}</div>
           {block.note && <div className="text-xs text-muted" dir="auto">{block.note}</div>}</div>
         <CopyButton label="Copy picture" run={async () => ((await copyPicture(picture, block.title)) ? undefined : 'Saved as a file')} />
         {canSharePicture() && <Button size="sm" onClick={async () => sharePicture(await picture(), block.title)}><Share2 size={14} /> Share</Button>}
@@ -150,13 +164,13 @@ function ChartView({ block }: { block: ChartBlock }) {
       <svg ref={drawing} viewBox={`0 0 ${width} ${height}`} className="mt-2 w-full" role="img" aria-label={block.title}>
         {rank ? block.labels.map((l, i) => {
           const v = block.series[0]?.values[i] ?? 0
-          const bar = (v / max) * (width - RANK.label - RANK.value)
+          const bar = (v / max) * (width - rankLabel - RANK.value)
           const at = RANK.pad + i * RANK.row
           return (
             <g key={i}>
-              <text x={RANK.label - 8} y={at + 17} textAnchor="end" fontSize={12} fill="currentColor">{l.length > RANK.labelChars ? l.slice(0, RANK.labelChars - 1) + '…' : l}</text>
-              <rect x={RANK.label} y={at + (RANK.row - RANK.bar) / 2} width={Math.max(2, bar)} height={RANK.bar} rx={3} fill={SERIES_COLORS[0]}><title>{`${l}: ${v.toLocaleString()}`}</title></rect>
-              <text x={RANK.label + Math.max(2, bar) + 6} y={at + 17} fontSize={12} fontWeight={600} fill="currentColor">{v.toLocaleString()}</text>
+              <text x={rankLabel - 8} y={at + 17} textAnchor="end" fontSize={12} fill="currentColor">{l.length > rankChars ? l.slice(0, rankChars - 1) + '…' : l}</text>
+              <rect x={rankLabel} y={at + (RANK.row - RANK.bar) / 2} width={Math.max(2, bar)} height={RANK.bar} rx={3} fill={SERIES_COLORS[0]}><title>{`${l}: ${v.toLocaleString()}`}</title></rect>
+              <text x={rankLabel + Math.max(2, bar) + 6} y={at + 17} fontSize={12} fontWeight={600} fill="currentColor">{v.toLocaleString()}</text>
             </g>
           )
         }) : <>
@@ -213,6 +227,11 @@ export default function AssistantPage() {
   const [usage, setUsage] = useState<{ questions: number; people: number; tokens_in: number; tokens_out: number } | null>(null)
   const abort = useRef<AbortController | null>(null)
   const end = useRef<HTMLDivElement>(null)
+  const box = useRef<HTMLTextAreaElement>(null)
+  const phone = useMedia(PHONE)
+  const touch = useMedia(TOUCH)
+  // the box grows with what is typed, up to a few lines
+  useLayoutEffect(() => { const el = box.current; if (!el) return; el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight + 2, 160) + 'px' }, [draft])
   const brand: ExportBrand = useMemo(() => ({ projectLine: project?.name ? `Tony Next · ${project.name}` : 'Tony Next' }), [project?.name])
   // follow the conversation as it grows; the opening screen stays at its top
   useEffect(() => { if (msgs.length || busy) end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [msgs, busy, steps.length, live.length])
@@ -289,37 +308,53 @@ export default function AssistantPage() {
   }
   const submit = (e: FormEvent) => { e.preventDefault(); ask(draft) }
 
+  const threadList = (
+    <>
+      <div className="scroll-thin flex-1 overflow-y-auto">
+        {threads.length === 0 ? <div className="px-3 py-4 text-sm text-muted">None yet. They are kept here, for you only.</div> : threads.map(t => (
+          <div key={t.id} className={cx('group flex items-center gap-1 border-b border-line py-1 pl-3 pr-1 text-sm hover:bg-paper/60', t.id === threadId && 'bg-neon-soft')}>
+            <button onClick={() => { openThread(t.id); if (phone) setShowThreads(false) }} className="min-w-0 flex-1 py-1 text-left"><span className="line-clamp-2" dir="auto">{t.title}</span><span className="text-xs text-muted">{new Date(t.updated_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span></button>
+            <button onClick={() => removeThread(t.id)} className="shrink-0 rounded p-1.5 text-faint opacity-0 hover:bg-black/5 hover:text-danger focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100" aria-label="Delete this conversation" title="Delete"><Trash2 size={15} className="mx-auto" /></button>
+          </div>))}
+      </div>
+      {usage && <div className="border-t border-line px-3 py-2 text-xs text-muted">Last 30 days: {usage.questions} questions by {usage.people} {usage.people === 1 ? 'person' : 'people'} · {Math.round((usage.tokens_in + usage.tokens_out) / 1000).toLocaleString()}k tokens</div>}
+    </>
+  )
+
+  // On a phone the conversation is the screen: a one-line header, the chat to the bottom edge, the box always in reach.
   return (
-    <div className="flex h-[calc(100vh-9rem)] min-h-[560px] flex-col">
-      <PageHeader eyebrow="Tony Next" title="AI assistant"
-        description="An analyst that knows the programme's data and this application. Ask in any language. It reads what you may see, nothing more, and never changes anything."
-        actions={<>{isAdmin(profile) && <AiUse />}<Button variant="ghost" onClick={() => setShowThreads(s => !s)}><History size={15} /> Conversations{threads.length ? ` (${threads.length})` : ''}</Button>{msgs.length > 0 && <Button onClick={fresh}><Plus size={15} /> New</Button>}</>} />
+    <div className="-mb-8 flex h-[calc(100dvh-3.5rem-1.25rem-var(--safe-top))] min-h-[420px] flex-col sm:mb-0 sm:h-[calc(100dvh-9rem)] sm:min-h-[560px] lg:h-[calc(100dvh-5.5rem)]">
+      <div className="mb-3 flex items-center justify-between gap-2 sm:mb-6 sm:items-end">
+        <div data-tour="page-header" className="min-w-0">
+          <div className="label-caps mb-1 hidden text-royal sm:block">Tony Next</div>
+          <h1 className="truncate font-display text-2xl font-semibold leading-none tracking-tight text-text sm:text-[34px]">AI assistant</h1>
+          <p className="mt-2 hidden max-w-2xl text-[15px] text-muted sm:block">An analyst that knows the programme's data and this application. Ask in any language. It reads what you may see, nothing more, and never changes anything.</p>
+        </div>
+        <div data-tour="page-actions" className="flex shrink-0 items-center gap-1 sm:gap-2">
+          {isAdmin(profile) && <AiUse />}
+          <Button variant="ghost" className="max-sm:px-2.5" onClick={() => setShowThreads(s => !s)} aria-label="Conversations" aria-expanded={showThreads}><History size={17} /><span className="hidden sm:inline">Conversations</span>{threads.length ? <span className="sm:before:content-['('] sm:after:content-[')']">{threads.length}</span> : null}</Button>
+          {msgs.length > 0 && <Button className="max-sm:px-2.5" onClick={fresh} aria-label="New conversation"><Plus size={17} /><span className="hidden sm:inline">New</span></Button>}
+        </div>
+      </div>
       {setup && (
         <div className="mb-4"><Alert tone="info">
           <b>The assistant is not switched on yet.</b>{isAdmin(profile) ? <> It needs a key from Anthropic: in Supabase open <i>Edge Functions → Secrets</i> and add <code>ANTHROPIC_API_KEY</code>.</> : <> Ask an admin to switch it on.</>}
         </Alert></div>
       )}
       <div className="flex min-h-0 flex-1 gap-4">
-        {showThreads && (
-          <Card className="hidden w-72 shrink-0 flex-col overflow-hidden sm:flex" data-tour="threads">
+        {showThreads && !phone && (
+          <Card className="flex w-72 shrink-0 flex-col overflow-hidden" data-tour="threads">
             <div className="border-b border-line bg-paper/70 px-3 py-2 text-sm font-semibold">Your conversations</div>
-            <div className="scroll-thin flex-1 overflow-y-auto">
-              {threads.length === 0 ? <div className="px-3 py-4 text-sm text-muted">None yet. They are kept here, for you only.</div> : threads.map(t => (
-                <div key={t.id} className={cx('group flex items-start gap-1 border-b border-line px-3 py-2 text-sm hover:bg-paper/60', t.id === threadId && 'bg-neon-soft')}>
-                  <button onClick={() => openThread(t.id)} className="min-w-0 flex-1 text-left"><span className="line-clamp-2" dir="auto">{t.title}</span><span className="text-xs text-muted">{new Date(t.updated_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span></button>
-                  <button onClick={() => removeThread(t.id)} className="rounded p-1 text-faint opacity-0 hover:bg-black/5 hover:text-danger group-hover:opacity-100" aria-label="Delete"><Trash2 size={13} /></button>
-                </div>))}
-            </div>
-            {usage && <div className="border-t border-line px-3 py-2 text-xs text-muted">Last 30 days: {usage.questions} questions by {usage.people} {usage.people === 1 ? 'person' : 'people'} · {Math.round((usage.tokens_in + usage.tokens_out) / 1000).toLocaleString()}k tokens</div>}
+            {threadList}
           </Card>
         )}
-        <Card data-tour="chat" className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="scroll-thin flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+        <Card data-tour="chat" className="flex min-h-0 min-w-0 flex-1 flex-col max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0 max-sm:border-b-0">
+          <div className="scroll-thin flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-5">
             {!msgs.length ? (
-              <div className="mx-auto max-w-3xl py-4">
+              <div className="mx-auto max-w-3xl sm:py-4">
                 <div className="text-center">
-                  <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-neon text-ink"><Sparkles size={22} /></span>
-                  <div className="mt-3 font-display text-2xl font-semibold">What do you want to know?</div>
+                  <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-neon text-ink sm:h-12 sm:w-12"><Sparkles size={22} /></span>
+                  <div className="mt-2 font-display text-2xl font-semibold sm:mt-3">What do you want to know?</div>
                   <p className="mx-auto mt-1 max-w-xl text-sm text-muted">Questions, reports you can download as Excel or PDF, charts, what deserves your attention, and how to do anything in Tony Next.</p>
                 </div>
                 <div data-tour="suggestions" className="mt-6 grid gap-4 sm:grid-cols-2">
@@ -330,9 +365,9 @@ export default function AssistantPage() {
               </div>
             ) : msgs.map((m, i) => (
               <div key={i} className={cx('flex gap-3', m.role === 'user' && 'justify-end')}>
-                {m.role === 'assistant' && <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink text-neon"><Bot size={15} /></span>}
-                {m.role === 'user' ? <div className="max-w-[85%] rounded-2xl bg-ink px-4 py-2.5 text-sm text-white" dir="auto"><span className="whitespace-pre-line">{m.content}</span></div> : (
-                  <div className="min-w-0 flex-1 text-sm">
+                {m.role === 'assistant' && <span className="mt-0.5 hidden h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink text-neon sm:flex"><Bot size={15} /></span>}
+                {m.role === 'user' ? <div className="max-w-[85%] rounded-2xl bg-ink px-4 py-2.5 text-[15px] text-white sm:text-sm" dir="auto"><span className="whitespace-pre-line break-words">{m.content}</span></div> : (
+                  <div className="min-w-0 flex-1 text-[15px] sm:text-sm">
                     {m.content && <div className="rounded-2xl bg-paper px-4 py-2.5" dir="auto"><Rich text={m.content} onPlayer={setPlayer} /></div>}
                     {m.blocks?.map(b => <BlockView key={b.id} block={b} brand={brand} onPlayer={setPlayer} />)}
                     <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -345,7 +380,7 @@ export default function AssistantPage() {
               </div>
             ))}
             {busy && (
-              <div className="flex gap-3"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink text-neon"><Bot size={15} /></span>
+              <div className="flex gap-3"><span className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink text-neon sm:flex"><Bot size={15} /></span>
                 <div className="min-w-0 flex-1 text-sm">
                   <div className="rounded-2xl bg-paper px-4 py-3 text-muted">
                     {steps.slice(0, -1).map((s, i) => <div key={i} className="flex items-center gap-2 text-xs" dir="auto"><Check size={12} className="shrink-0 text-good" />{s}</div>)}
@@ -358,14 +393,18 @@ export default function AssistantPage() {
             {err && <Alert>{err}</Alert>}
             <div ref={end} />
           </div>
-          <form data-tour="ask" onSubmit={submit} className="flex gap-2 border-t border-line p-3">
-            <textarea rows={1} dir="auto" value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(draft) } }}
-              placeholder="Ask a question, ask for a report, or ask how to do something…" className="max-h-40 min-h-10 flex-1 resize-y rounded-lg border border-line bg-card px-3 py-2 text-sm outline-none focus:border-ink" />
-            {busy ? <Button type="button" onClick={() => abort.current?.abort()} aria-label="Stop"><Square size={15} /></Button>
-              : <Button variant="primary" type="submit" disabled={!draft.trim()} aria-label="Send"><Send size={16} /></Button>}
+          <form data-tour="ask" onSubmit={submit} className="flex items-end gap-2 border-t border-line px-3 pt-3 pb-[max(.75rem,var(--safe-bottom))] sm:pb-3">
+            {/* on a keyboard Enter sends and Shift+Enter breaks the line; on a touch screen Enter breaks the line and the button sends */}
+            <textarea ref={box} rows={1} dir="auto" value={draft} onChange={e => setDraft(e.target.value)} enterKeyHint={touch ? 'enter' : 'send'}
+              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !touch && !e.nativeEvent.isComposing) { e.preventDefault(); ask(draft) } }}
+              aria-label="Your question" placeholder={phone ? 'Ask anything…' : 'Ask a question, ask for a report, or ask how to do something…'}
+              className="max-h-40 min-h-10 flex-1 resize-none rounded-lg border border-line-2 bg-card px-3 py-2 text-sm leading-snug outline-none focus:border-ink focus:ring-2 focus:ring-neon/70" />
+            {busy ? <Button type="button" className="shrink-0 px-0 max-sm:w-11 sm:px-4" onClick={() => abort.current?.abort()} aria-label="Stop"><Square size={16} /></Button>
+              : <Button variant="primary" type="submit" className="shrink-0 px-0 max-sm:w-11 sm:px-4" disabled={!draft.trim()} aria-label="Send"><Send size={17} /></Button>}
           </form>
         </Card>
       </div>
+      {phone && <Modal open={showThreads} onClose={() => setShowThreads(false)} title="Your conversations"><div className="-mx-5 -my-5 flex max-h-[70dvh] flex-col" data-tour="threads">{threadList}</div></Modal>}
       {player && <PlayerDrawer playerId={player} onClose={() => setPlayer(null)} onOpenOther={setPlayer} />}
     </div>
   )

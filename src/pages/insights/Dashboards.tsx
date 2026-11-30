@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Printer } from 'lucide-react'
 import { supabase, errMsg } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
-import { Alert, Button, Card, PageHeader, Select, Spinner, cx } from '../../components/ui'
+import { Alert, Button, Card, PageHeader, Select, Spinner, cx, scrollX } from '../../components/ui'
 
 interface Kpi {
   academies: number; academies_visited: number; academies_submitting: number; camps: number; camps_done: number
@@ -110,7 +110,7 @@ function Body({ d }: { d: Dash }) {
       </div>
 
       <Panel title="By province" tour="regions">
-        <div className="overflow-x-auto">
+        <div ref={scrollX} data-pin="" className="scroll-thin scroll-x">
           <table className="w-full min-w-[760px] text-sm">
             <thead><tr className="border-b border-line text-left text-xs text-muted">
               {['Province', 'Academies', 'Visited', 'District camps', 'Submitted', 'Seen', 'Selected', 'Province final', 'Selected at final'].map(h => <th key={h} className="px-2 py-2 font-semibold">{h}</th>)}
@@ -165,7 +165,7 @@ function Body({ d }: { d: Dash }) {
 
       <Panel title="Camps by month">
         {d.months.length === 0 ? <Nothing>No dated camps yet.</Nothing> : (
-          <div className="flex h-40 items-end gap-2 overflow-x-auto">
+          <div ref={scrollX} className="scroll-thin flex h-40 items-end gap-2 scroll-x">
             {d.months.map(m => (
               <div key={m.month} className="flex min-w-12 flex-1 flex-col items-center gap-1">
                 <span className="text-xs font-semibold">{m.done}/{m.planned}</span>
@@ -181,7 +181,7 @@ function Body({ d }: { d: Dash }) {
       </Panel>
 
       <Panel title="Season against season" tour="history">
-        <div className="flex h-52 items-end gap-6 overflow-x-auto pb-1">
+        <div ref={scrollX} className="scroll-thin flex h-52 items-end gap-6 scroll-x pb-1">
           {d.history.map(h => (
             <div key={h.season} className="flex min-w-[120px] flex-1 flex-col items-center">
               <div className="flex h-40 w-full items-end justify-center gap-1.5">

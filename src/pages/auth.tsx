@@ -144,7 +144,7 @@ export function LoginPage() {
       <div className="mt-8 rounded-xl border border-line bg-card p-4 text-sm">
         <div className="font-semibold">{t('coachQ')}</div>
         <p className="mt-0.5 text-muted">{t('coachHint')}</p>
-        <Link to="/signup" className="mt-2 inline-block font-semibold text-royal hover:underline">{t('createCoach')}</Link>
+        <Link to="/signup" className="mt-1 inline-flex items-center font-semibold text-royal hover:underline">{t('createCoach')}</Link>
       </div>
     </AuthFrame>
   )

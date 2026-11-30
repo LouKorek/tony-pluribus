@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Gauge } from 'lucide-react'
 import { errMsg, supabase } from '../../lib/supabase'
-import { Alert, Button, Field, Input, Modal, Stat, cx } from '../../components/ui'
+import { Alert, Button, Field, Input, Modal, Stat, cx, scrollX } from '../../components/ui'
 
 type Source = 'assistant' | 'documents'
 interface Overview {
@@ -37,9 +37,9 @@ export function AiUse() {
   const share = data?.budget ? data.used_usd / data.budget.monthly_usd : null
   return (
     <>
-      <Button data-tour="ai-use" onClick={() => { load(); setOpen(true) }}>
-        <Gauge size={15} /> AI use{data && <span className="font-normal text-muted">{share !== null ? `${Math.round(share * 100)}%` : usd(data.used_usd)}</span>}
-        {share !== null && <span className="h-1.5 w-12 overflow-hidden rounded-full bg-black/10"><span className={cx('block h-full', tone(share))} style={{ width: `${Math.min(100, share * 100)}%` }} /></span>}
+      <Button data-tour="ai-use" className="max-sm:px-2.5" aria-label="AI use" onClick={() => { load(); setOpen(true) }}>
+        <Gauge size={17} /><span className="hidden sm:inline">AI use</span>{data && <span className="font-normal text-muted">{share !== null ? `${Math.round(share * 100)}%` : usd(data.used_usd)}</span>}
+        {share !== null && <span className="hidden h-1.5 w-12 overflow-hidden rounded-full bg-black/10 sm:block"><span className={cx('block h-full', tone(share))} style={{ width: `${Math.min(100, share * 100)}%` }} /></span>}
       </Button>
       {open && data && <Panel data={data} onClose={close} onSaved={load} />}
     </>
@@ -88,7 +88,7 @@ function Panel({ data, onClose, onSaved }: { data: Overview; onClose: () => void
         )}
 
         {data.by_source.length > 0 && (
-          <div className="overflow-hidden rounded-xl border border-line">
+          <div ref={scrollX} data-pin="" className="scroll-x scroll-thin rounded-xl border border-line">
             <table className="w-full text-sm">
               <thead><tr className="border-b border-line bg-paper/70 text-left text-xs uppercase tracking-wide text-muted">
                 {['What', 'Requests', 'Tokens read', 'Tokens written', 'Cost', 'Each'].map((h, i) => <th key={h} className={cx('whitespace-nowrap px-3 py-2.5 font-semibold', i > 0 && 'text-right')}>{h}</th>)}

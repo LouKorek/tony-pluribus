@@ -4,7 +4,7 @@ import { supabase, errMsg } from '../../lib/supabase'
 import { today } from '../../lib/day'
 import { useAuth } from '../../lib/auth'
 import { TeamBar, pname, useFileLinks, useRoster, useTeamSeason, useTeams, type Match, type MatchPlayer, type TeamPlayer } from '../../lib/teams'
-import { Alert, Button, Card, DeleteButton, Empty, Field, Input, Modal, MultiSelect, PageHeader, Select, Spinner, Stat, Textarea, cx } from '../../components/ui'
+import { Alert, Button, Card, DeleteButton, Empty, Field, Input, Modal, MultiSelect, PageHeader, Select, Spinner, Stat, Textarea, cx, scrollX } from '../../components/ui'
 import { useLatest } from '../../lib/latest'
 import { EditDot, EditedMark, RemovedLine, RevertButton, changedFields, editSentence, useManualEdits, type EditValue, type ManualEdit } from '../../lib/edits'
 
@@ -83,10 +83,11 @@ export default function MatchesPage() {
         </div>
         <Card data-tour="match-list" className="overflow-hidden">
           {!matches ? <Spinner /> : !shown.length ? <Empty icon={<Swords size={20} />} title="No matches recorded">{canEdit ? 'Add the first match.' : ''}</Empty> : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-sm">
+            <div ref={scrollX} data-pin="" className="scroll-thin scroll-x">
+              <table className="w-full min-w-[560px] text-sm sm:min-w-[760px]">
                 <thead><tr className="border-b border-line bg-paper/70 text-left text-xs text-muted">
-                  {['Date', 'Competition', 'Opponent', '', 'Score', 'Scorers', 'Report'].map((h, i) => <th key={i} className="px-3 py-2.5 font-semibold">{h}</th>)}
+                  {/* on a phone the row is date, opponent, score: the kind of match and the venue are in the card of the match */}
+                  {['Date', 'Competition', 'Opponent', '', 'Score', 'Scorers', 'Report'].map((h, i) => <th key={i} className={cx('px-3 py-2.5 font-semibold', (i === 1 || i === 3) && 'max-sm:hidden')}>{h}</th>)}
                 </tr></thead>
                 <tbody>{shown.map(m => {
                   const r = result(m)
@@ -100,9 +101,9 @@ export default function MatchesPage() {
                   return (
                     <tr key={m.id} onClick={() => setOpen(m)} className="cursor-pointer border-b border-line last:border-0 hover:bg-paper/60">
                       <td className="whitespace-nowrap px-3 py-2"><span className="relative">{m.played_on ? fmtDate(m.played_on) : <span className="text-faint">{m.number ? `Match ${m.number}` : '—'}</span>}{mark(['played_on'], dateText)}</span></td>
-                      <td className="px-3 py-2 text-muted">{m.competition}</td>
+                      <td className="px-3 py-2 text-muted max-sm:hidden">{m.competition}</td>
                       <td className="px-3 py-2 font-semibold"><span className="relative">{m.opponent}{me && !me.file_value ? <EditedMark edit={me} describe={opponentText} canEdit={canEdit} onReverted={refresh} place="after" /> : mark(['opponent'], opponentText)}</span></td>
-                      <td className="px-3 py-2 text-xs text-muted" title={[m.venue_name, m.kickoff?.slice(0, 5)].filter(Boolean).join(' · ') || undefined}>{m.venue === 'home' ? 'Home' : m.venue === 'away' ? 'Away' : ''}</td>
+                      <td className="px-3 py-2 text-xs text-muted max-sm:hidden" title={[m.venue_name, m.kickoff?.slice(0, 5)].filter(Boolean).join(' · ') || undefined}>{m.venue === 'home' ? 'Home' : m.venue === 'away' ? 'Away' : ''}</td>
                       <td className="px-3 py-2"><span className="relative inline-flex">{r ? <span className={cx('inline-flex min-w-[52px] justify-center rounded-md px-2 py-0.5 font-display text-base font-semibold', r === 'W' ? 'bg-good text-white' : r === 'L' ? 'bg-royal text-white' : 'bg-black/10')}>{m.goals_for}–{m.goals_against}</span> : '—'}{mark(['goals_for', 'goals_against'], scoreText)}</span>{r && m.ht_for != null && m.ht_against != null && <span className="ml-2 whitespace-nowrap text-xs text-faint" title="Half time">HT {m.ht_for}–{m.ht_against}</span>}</td>
                       <td className="px-3 py-2 text-muted">
                         <div className="flex max-w-[280px] items-center gap-1">
@@ -186,7 +187,7 @@ function MatchModal({ teamId, match, roster, canEdit, onClose, onDone }: { teamI
         </div>
         <Field label="Players in the match"><MultiSelect placeholder="Choose players" value={inSquad} onChange={setSquad} options={players.map(r => ({ value: r.player_id, label: pname(r.player) }))} searchable /></Field>
         {inSquad.length > 0 && (
-          <div className="overflow-x-auto rounded-lg border border-line">
+          <div ref={scrollX} data-pin="" className="scroll-thin scroll-x rounded-lg border border-line">
             <table className="w-full text-sm">
               <thead><tr className="bg-paper text-xs text-muted">{['Player', 'Started', 'Min.', 'Goals', 'Assists', 'Yellow', 'Red'].map(h => <th key={h} className="px-2 py-1.5 text-left font-semibold">{h}</th>)}</tr></thead>
               <tbody>{inSquad.map(pid => (

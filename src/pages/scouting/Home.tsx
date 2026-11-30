@@ -108,7 +108,7 @@ export default function ScoutingHome() {
       <div className="mt-6" data-tour="next-camps">
         <div className="mb-2 flex items-center justify-between">
           <div className="label-caps text-muted">Next camps</div>
-          <Link to="/scouting/plan" className="text-sm font-semibold text-royal hover:underline">Open the plan</Link>
+          <Link to="/scouting/plan" className="inline-flex items-center text-sm font-semibold text-royal hover:underline">Open the plan</Link>
         </div>
         {!camps ? <Spinner /> : upcoming.length === 0 ? (
           <Card className="p-5 text-sm text-muted">No upcoming camps. Plan the season on the <Link to="/scouting/plan" className="font-semibold text-royal">Plan</Link> board.</Card>

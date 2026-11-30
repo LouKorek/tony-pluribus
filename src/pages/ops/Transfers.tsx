@@ -4,7 +4,7 @@ import { supabase, errMsg } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useFileLinks } from '../../lib/teams'
 import { PlayerPicker, playerName, type PickedPlayer } from '../../components/PlayerPicker'
-import { Alert, Badge, Button, Card, DeleteButton, Empty, Field, Input, Modal, MultiSelect, PageHeader, SearchInput, Segmented, Select, Spinner, Textarea, cx } from '../../components/ui'
+import { Alert, Badge, Button, Card, DeleteButton, Empty, Field, Input, Modal, MultiSelect, PageHeader, SearchInput, Segmented, Select, Spinner, Textarea, cx, scrollX } from '../../components/ui'
 import { MOVE_KIND, MOVE_STATUS, usePartners } from './Partners'
 
 interface Move {
@@ -69,7 +69,7 @@ export default function TransfersPage() {
           })}
         </div>
       ) : (
-        <Card data-tour="move-board" className="overflow-x-auto">
+        <Card data-tour="move-board" ref={scrollX} data-pin="" className="scroll-thin scroll-x">
           <table className="w-full min-w-[760px] text-sm">
             <thead><tr className="border-b border-line bg-paper/70 text-left text-xs text-muted">{['Player', 'Club', 'Kind', 'Status', 'Dates', 'Amount', ''].map(h => <th key={h} className="px-3 py-2.5 font-semibold">{h}</th>)}</tr></thead>
             <tbody>{shown.map(m => (

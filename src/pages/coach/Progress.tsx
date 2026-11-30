@@ -18,7 +18,10 @@ export default function ProgressScreen() {
   const [allHistory, setAllHistory] = useState(false)
   const [allRules, setAllRules] = useState(false)
   if (!progress) return <Card><Empty icon={<Trophy size={20} />} title={t('progress')}>{t('noProgressYet')}</Empty></Card>
-  const { points, season_points, level, badges, rules, history, rank, province_board, reviews } = progress
+  // a coach who has not earned anything yet gets empty lists from the server, sometimes none at all
+  const { points, season_points, level, rank } = progress
+  const badges = progress.badges ?? [], rules = progress.rules ?? [], history = progress.history ?? []
+  const province_board = progress.province_board ?? [], reviews = progress.reviews ?? []
   const { next, base, pct } = levelBar(progress)
   const earned = badges.filter(b => b.earned_at)
   const shownHistory = allHistory ? history : history.slice(0, 6)

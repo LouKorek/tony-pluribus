@@ -17,13 +17,13 @@ export default function SharePage() {
   }, [token])
 
   return (
-    <div className="min-h-screen bg-paper">
-      <header className="relative overflow-hidden bg-ink text-white">
+    <div className="min-h-dvh bg-paper">
+      <header className="relative overflow-hidden bg-ink pt-safe text-white">
         <Bolts className="absolute inset-0 h-full w-full" width={1200} height={400} stroke="rgba(255,255,255,.1)" />
         <div className="relative mx-auto flex max-w-5xl items-center gap-3 px-4 py-4">
-          <Logo variant="wordmark" color="neon" className="h-5" />
+          <Logo variant="wordmark" color="neon" className="h-5 shrink-0" />
           {data?.project?.partner?.logo && <><span className="text-white/40">×</span><img src={data.project.partner.logo} alt={data.project.partner.name} className="h-9 w-9" /></>}
-          <span className="ml-auto text-xs uppercase tracking-widest text-white/60">{data?.project?.name ?? 'Tony'}{data?.project?.partner ? ` · with ${data.project.partner.name}` : ''}</span>
+          <span className="ml-auto min-w-0 text-right text-xs uppercase leading-snug tracking-widest text-white/60">{data?.project?.name ?? 'Tony'}{data?.project?.partner ? ` · with ${data.project.partner.name}` : ''}</span>
         </div>
         {data && (
           <div className="relative mx-auto max-w-5xl px-4 pb-8 pt-4">
@@ -33,7 +33,7 @@ export default function SharePage() {
           </div>
         )}
       </header>
-      <main className="mx-auto max-w-5xl px-4 py-8">
+      <main className="mx-auto max-w-5xl px-4 pt-8 pb-[max(2rem,var(--safe-bottom))]">
         {data === undefined ? <p className="text-center text-muted">Loading…</p> : data === null ? (
           <div className="mx-auto max-w-md rounded-xl border border-line bg-card p-8 text-center">
             <div className="font-display text-2xl font-semibold ">This link is not available</div>

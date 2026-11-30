@@ -4,7 +4,7 @@ import { CalendarPlus, ChevronRight, MapPin, Plus, Tent } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useRefData, STAGE_SHORT, fmtDate, fmtRange, scoutingWindow, type Camp, type CampStats, type Stage } from '../../lib/scouting'
-import { Badge, Button, Card, Empty, MultiSelect, PageHeader, SearchInput, Segmented, Spinner, Td, Th, cx } from '../../components/ui'
+import { Badge, Button, Card, Empty, MultiSelect, PageHeader, SearchInput, Segmented, Spinner, Td, Th, cx, scrollX } from '../../components/ui'
 import { CampFormModal } from './campForm'
 
 export function useCamps() {
@@ -72,7 +72,7 @@ export default function CampsPage() {
             {camps.length ? 'Change the filter or clear the search.' : <>Plan the season's camps here or on the <Link to="/scouting/plan" className="font-semibold text-royal">Plan</Link> board.</>}
           </Empty>
         ) : (
-          <div className="overflow-x-auto">
+          <div ref={scrollX} data-pin="" className="scroll-thin scroll-x">
             <table className="w-full min-w-[820px] text-sm">
               <thead className="border-b border-line bg-paper/70"><tr>
                 <Th>Date</Th><Th>Camp</Th><Th>Stage</Th><Th className="text-right">Players</Th><Th className="text-right">Attended</Th><Th className="text-right">Selected</Th><Th>Status</Th><Th />
@@ -183,17 +183,17 @@ export function PlanPage() {
               <div key={w.sat}>
                 {header && <div className="label-caps mb-2 mt-5 text-royal first:mt-0">{month}</div>}
                 <div className={cx('group flex items-stretch gap-3 rounded-xl border bg-card', list.length ? 'border-line' : 'border-dashed border-line', past && 'opacity-60')}>
-                  <div className="flex w-24 shrink-0 flex-col justify-center border-r border-line px-3 py-2.5">
+                  <div className="flex w-20 shrink-0 flex-col justify-center border-r border-line px-3 py-2.5 sm:w-24">
                     <div className="font-display text-lg font-semibold leading-none">{d.getDate()}–{new Date(w.sun + 'T00:00:00').getDate()}</div>
                     <div className="mt-0.5 text-[11px] text-muted">Sat–Sun</div>
                   </div>
-                  <div className="flex flex-1 flex-wrap items-center gap-2 py-2.5">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 py-2.5">
                     {list.map(c => <CampChip key={c.id} c={c} n={stats[c.id]?.total} onClick={() => nav(`/scouting/camps/${c.id}`)} />)}
                     {!list.length && <span className="text-sm text-faint">Free weekend</span>}
                   </div>
                   {canEdit && (
-                    <button onClick={() => setCreating({ starts_on: w.sat, ends_on: w.sun })} className="flex items-center gap-1.5 px-4 text-sm font-semibold text-muted opacity-0 transition-opacity hover:text-royal group-hover:opacity-100 focus:opacity-100">
-                      <CalendarPlus size={15} /> Add
+                    <button onClick={() => setCreating({ starts_on: w.sat, ends_on: w.sun })} aria-label="Add a camp on this weekend" className="flex shrink-0 items-center gap-1.5 px-3 text-sm font-semibold text-muted opacity-0 transition-opacity hover:text-royal group-hover:opacity-100 focus:opacity-100 pointer-coarse:opacity-100 sm:px-4">
+                      <CalendarPlus size={17} /> <span className="hidden sm:inline">Add</span>
                     </button>
                   )}
                 </div>

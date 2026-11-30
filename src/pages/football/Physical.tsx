@@ -3,7 +3,7 @@ import { ArrowDownRight, ArrowUpRight, CalendarPlus, Timer } from 'lucide-react'
 import { supabase, errMsg } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { METRIC_LABEL, TeamBar, pname, useRoster, useTeamSeason, useTeams, type Measurement, type Metric } from '../../lib/teams'
-import { Alert, Button, Card, Empty, Field, Input, Modal, PageHeader, Segmented, Spinner, cx } from '../../components/ui'
+import { Alert, Button, Card, Empty, Field, Input, Modal, PageHeader, Segmented, Spinner, cx, scrollX } from '../../components/ui'
 import { useLatest } from '../../lib/latest'
 import { EditedMark, useManualEdits, type EditValue } from '../../lib/edits'
 
@@ -72,11 +72,11 @@ export default function PhysicalPage() {
         {err && <div className="mb-3"><Alert>{err}</Alert></div>}
         <Card data-tour="tests-table" className="overflow-hidden">
           {!rows ? <Spinner /> : !dates.length ? <Empty icon={<Timer size={20} />} title="No tests recorded">{canEdit ? 'Add a test date to start.' : ''}</Empty> : (
-            <div className="scroll-thin overflow-x-auto">
+            <div ref={scrollX} data-pin="" className="scroll-thin scroll-x">
               <table className="text-sm">
                 <thead>
                   <tr className="border-b border-line bg-paper/70 text-xs text-muted">
-                    <th rowSpan={2} className="sticky left-0 z-10 min-w-[200px] bg-paper px-3 py-2 text-left font-semibold">Player</th>
+                    <th rowSpan={2} className="sticky left-0 z-10 min-w-[150px] sm:min-w-[200px] bg-paper px-3 py-2 text-left font-semibold">Player</th>
                     {dates.map(d => <th key={d} colSpan={g.metrics.length} className="border-l border-line px-2 py-1.5 text-center font-semibold">{fmtDay(d)}</th>)}
                     <th colSpan={g.metrics.length} className="border-l border-line bg-ink px-2 py-1.5 text-center font-semibold text-neon">Change</th>
                   </tr>

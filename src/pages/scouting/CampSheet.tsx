@@ -7,7 +7,7 @@ import {
   useRefData, useSeasonGroups, STAGE_LABEL, PSTATUS_LABEL, DECISION_LABEL, OBS, POSITIONS, fmtRange, fullName, ageGroupFor,
   type Camp, type Decision, type Participant, type Player, type PStatus, type Stage,
 } from '../../lib/scouting'
-import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, SearchInput, Segmented, Select, Spinner, Th, cx, useDebounced } from '../../components/ui'
+import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, SearchInput, Segmented, Select, Spinner, Th, cx, useDebounced, scrollX } from '../../components/ui'
 import { CampFormModal } from './campForm'
 import { STATUS_LABEL, stageTone, statusTone } from './Camps'
 import { PlayerDrawer } from './Players'
@@ -133,7 +133,7 @@ export default function CampSheet() {
             {rows.length ? 'Change the age group or search.' : camp.stage === 'district' ? 'Add players here, or open the camp to academy coaches so they can submit their players.' : 'Invite selected players from the previous stage, or add them here.'}
           </Empty>
         ) : (
-          <div className="overflow-x-auto">
+          <div ref={scrollX} data-pin="" className="scroll-thin scroll-x">
             <table className="w-full min-w-[1280px] text-sm">
               <thead className="border-b border-line bg-paper/70"><tr>
                 <Th>Player</Th><Th>Year</Th><Th>Academy</Th><Th>Group</Th><Th>Attendance</Th><Th>10m (s)</Th><Th>20m (s)</Th><Th>CJ (cm)</Th><Th>OBS</Th><Th>Decision</Th><Th>GK</Th><Th>A</Th><Th>Position</Th>{camp.stage !== 'district' && <Th>Team</Th>}<Th>Comment</Th><Th>Message to coach</Th><Th />
@@ -141,7 +141,7 @@ export default function CampSheet() {
               <tbody>{shown.map(r => {
                 const outOfAge = r.player.birth_year && seasonGroups && !ageGroupFor(r.player.birth_year, seasonGroups)
                 return (
-                  <tr key={r.id} className={cx('border-b border-line last:border-0', r.decision === 'selected' ? 'bg-good-soft/50' : r.decision === 'see_again' ? 'bg-warn-soft/40' : r.status === 'absent' ? 'bg-black/[.03] text-muted' : '')}>
+                  <tr key={r.id} className={cx('border-b border-line last:border-0', r.decision === 'selected' ? 'bg-good-soft/50 [--row-tint:color-mix(in_srgb,var(--color-good-soft)_50%,transparent)]' : r.decision === 'see_again' ? 'bg-warn-soft/40 [--row-tint:color-mix(in_srgb,var(--color-warn-soft)_40%,transparent)]' : r.status === 'absent' ? 'bg-black/[.03] text-muted [--row-tint:color-mix(in_srgb,var(--color-black)_3%,transparent)]' : '')}>
                     <td className="px-3 py-1.5">
                       <button onClick={() => setOpenPlayer(r.player_id)} className="whitespace-nowrap text-left font-semibold hover:text-royal">{fullName(r.player)}</button>
                       {r.player.age_status === 'doubtful' && <span className="ml-1.5"><Badge tone="warn">Age?</Badge></span>}

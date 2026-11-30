@@ -104,15 +104,15 @@ function Shell({ children }: { children: ReactNode }) {
           <Link to="/scouting/academies" className="shrink-0 font-semibold underline">Back to Tony Next</Link>
         </div>
       )}
-      <header className="sticky top-0 z-30 bg-ink text-white">
-        <div className="mx-auto flex h-14 max-w-3xl items-center justify-between px-4">
-          <Brand compact />
-          <div className="flex items-center gap-1">
+      <header className="sticky top-0 z-30 bg-ink pt-safe text-white">
+        <div className="mx-auto flex h-14 max-w-3xl items-center justify-between gap-2 pl-4 pr-2 sm:px-4">
+          <div className="min-w-0 shrink overflow-hidden"><Brand compact /></div>
+          <div className="flex shrink-0 items-center sm:gap-1">
             {languages.length > 1 && (
               <div data-tour="lang" className="mr-1 flex rounded-md bg-white/8 p-0.5 text-[12px] font-bold" role="group" aria-label={t('language')}>
                 {languages.map(l => (
                   <button key={l.code} onClick={() => setLang(l.code)} aria-pressed={lang === l.code} title={l.label}
-                    className={cx('rounded px-2 py-1 uppercase', lang === l.code ? 'bg-neon text-ink' : 'text-white/60 hover:text-white')}>{l.code}</button>
+                    className={cx('flex items-center justify-center rounded px-2 py-1 uppercase', lang === l.code ? 'bg-neon text-ink' : 'text-white/60 hover:text-white')}>{l.code}</button>
                 ))}
               </div>
             )}
@@ -120,7 +120,7 @@ function Shell({ children }: { children: ReactNode }) {
             <InstallButton variant="icon" label={t('installApp')} />
             <ThemeButton labels={[t('nightMode'), t('dayMode')]} />
             <CoachHelp />
-            {!preview && <NavLink to="/updates" className="relative rounded-md p-2 text-white/70 hover:bg-white/10 hover:text-white" aria-label={t('updates')}>
+            {!preview && <NavLink to="/updates" className="relative hidden h-10 w-10 items-center justify-center rounded-md text-white/70 hover:bg-white/10 hover:text-white sm:flex" aria-label={t('updates')}>
               <Bell size={18} />
               {unread > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-neon" />}
             </NavLink>}
@@ -138,18 +138,18 @@ function Shell({ children }: { children: ReactNode }) {
         </nav>
       </header>
 
-      <main className="mx-auto max-w-3xl px-4 pb-28 pt-6 sm:pb-12">
+      <main className="mx-auto max-w-3xl px-4 pb-[calc(6.5rem+var(--safe-bottom))] pt-6 sm:pb-12">
         {error && <div className="mb-4"><Alert>{serr(error)}</Alert></div>}
         {loading ? <Spinner /> : children}
       </main>
 
-      <nav data-tour="coach-tabs" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-card pb-[env(safe-area-inset-bottom)] sm:hidden">
+      <nav data-tour="coach-tabs" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-card pb-safe sm:hidden">
         <div className={cx('grid', preview ? 'grid-cols-4' : 'grid-cols-5')}>
           {tabs.map(tb => (
             <NavLink key={tb.to} to={tb.to} end={tb.to === (base || '/')}
-              className={({ isActive }) => cx('relative flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-semibold', isActive ? 'text-royal' : 'text-muted')}>
-              <tb.icon size={20} />
-              <span className="truncate">{tb.label}</span>
+              className={({ isActive }) => cx('relative flex min-h-[58px] min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 py-2 text-[12px] font-semibold leading-tight', isActive ? 'text-royal' : 'text-muted')}>
+              <tb.icon size={22} />
+              <span className="max-w-full truncate">{tb.label}</span>
               {tb.count > 0 && <span className="absolute left-1/2 top-1.5 ml-2 rounded-full bg-royal px-1.5 text-[10px] leading-4 text-white">{tb.count}</span>}
             </NavLink>
           ))}

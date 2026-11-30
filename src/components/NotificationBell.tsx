@@ -28,12 +28,12 @@ export function NotificationBell({ className, light = true, placement = 'up' }: 
         {unseen === 0 && unread > 0 && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-neon" />}
       </button>
       {open && (
-        <div className={cx('absolute z-50 w-[340px] max-w-[calc(100vw-24px)] overflow-hidden rounded-xl border border-line bg-card text-text shadow-2xl', placement === 'up' ? 'bottom-full left-0 mb-2' : placement === 'down' ? 'left-0 top-full mt-2' : 'right-0 top-full mt-2')}>
+        <div className={cx('z-50 overflow-hidden rounded-xl border border-line bg-card text-text shadow-2xl max-sm:fixed max-sm:inset-x-3 max-sm:top-[calc(3.75rem+var(--safe-top))] sm:absolute sm:w-[340px]', placement === 'up' ? 'sm:bottom-full sm:left-0 sm:mb-2' : placement === 'down' ? 'sm:left-0 sm:top-full sm:mt-2' : 'sm:right-0 sm:top-full sm:mt-2')}>
           <div className="flex items-center justify-between border-b border-line px-3 py-2">
             <span className="text-sm font-semibold">Notifications{unread > 0 && <span className="ml-1.5 rounded-full bg-neon px-1.5 text-[11px] font-bold text-ink">{unread}</span>}</span>
             {unread > 0 && <button onClick={markAllRead} className="flex items-center gap-1 text-xs font-semibold text-muted hover:text-text"><CheckCheck size={13} /> Mark all read</button>}
           </div>
-          <ul className="max-h-[380px] divide-y divide-line overflow-y-auto">
+          <ul className="max-h-[min(380px,60dvh)] divide-y divide-line overflow-y-auto overscroll-contain">
             {list.length === 0 && <li className="px-3 py-6 text-center text-sm text-muted">Nothing yet. Camps, submissions and system events will show up here.</li>}
             {list.slice(0, 8).map(n => (
               <li key={n.id}>
@@ -49,7 +49,7 @@ export function NotificationBell({ className, light = true, placement = 'up' }: 
               </li>
             ))}
           </ul>
-          <button onClick={() => { setOpen(false); nav('/notifications') }} className="block w-full border-t border-line px-3 py-2 text-center text-xs font-semibold text-royal hover:bg-paper">All notifications and settings</button>
+          <button onClick={() => { setOpen(false); nav('/notifications') }} className="block w-full border-t border-line px-3 py-2 text-center text-[13px] font-semibold text-royal hover:bg-paper">All notifications and settings</button>
         </div>
       )}
     </div>

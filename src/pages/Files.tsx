@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
-import { Alert, Card, Empty, PageHeader, SearchInput, Spinner, cx, useDebounced } from '../components/ui'
+import { Alert, Card, Empty, PageHeader, SearchInput, Spinner, cx, useDebounced, scrollX } from '../components/ui'
 
 interface Item { id: string; path: string; parent: string; name: string; is_folder: boolean; ext: string | null; size: number | null; modified_at: string | null; restricted: boolean }
 interface Stats { files: number; folders: number; bytes: number; indexed_at: string | null; modified_at: string | null }
@@ -86,7 +86,7 @@ export default function FilesPage() {
         {!items ? <Spinner /> : items.length === 0 ? (
           <Empty icon={<FolderOpen size={20} />} title={searching ? 'No file matches' : 'This folder is empty'}>{searching ? 'Try another part of the name.' : ''}</Empty>
         ) : (
-          <div className="overflow-x-auto">
+          <div ref={scrollX} data-pin="" className="scroll-thin scroll-x">
             <table className="w-full min-w-[640px] text-sm">
               <thead><tr className="border-b border-line bg-paper/70 text-left text-xs text-muted">
                 <th className="px-4 py-2.5 font-semibold">Name</th>
@@ -109,7 +109,7 @@ export default function FilesPage() {
                     </td>
                     <td className="px-3 py-2 text-right text-muted">{i.is_folder ? '' : fmtSize(i.size)}</td>
                     <td className="px-2 py-2 text-right">
-                      <a href={spUrl(i)} target="_blank" rel="noreferrer" title="Open in SharePoint" className="inline-flex rounded p-1 text-faint opacity-0 hover:text-text group-hover:opacity-100"><ExternalLink size={14} /></a>
+                      <a href={spUrl(i)} target="_blank" rel="noreferrer" title="Open in SharePoint" className="inline-flex rounded p-2 text-faint opacity-0 hover:text-text group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"><ExternalLink size={14} /></a>
                     </td>
                   </tr>
                 ))}

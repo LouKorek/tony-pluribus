@@ -11,7 +11,7 @@ export interface PrefRow { type: string; category: string; label: string; descri
 function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)}
-      className={cx('relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-40', on ? 'bg-ink' : 'bg-platinum')}>
+      className={cx("tap-auto relative h-6 w-11 shrink-0 rounded-full transition-colors before:absolute before:-inset-2.5 before:content-[''] disabled:opacity-40", on ? 'bg-ink' : 'bg-platinum')}>
       <span className={cx('absolute top-0.5 h-5 w-5 rounded-full transition-all', on ? 'left-[22px] bg-neon' : 'left-0.5 bg-white')} />
     </button>
   )

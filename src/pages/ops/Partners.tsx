@@ -228,7 +228,7 @@ function ContactModal({ partnerId, contact, onClose, onDone }: { partnerId: stri
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Name" required><Input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
           <Field label="Role"><Input value={f.role} onChange={e => setF({ ...f, role: e.target.value })} placeholder="Head of scouting" /></Field>
-          <Field label="Phone"><Input value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} placeholder="+250 7…" /></Field>
+          <Field label="Phone"><Input type="tel" inputMode="tel" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} placeholder="+250 7…" /></Field>
           <Field label="E-mail"><Input type="email" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></Field>
         </div>
         <Field label="Notes"><Textarea rows={2} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} /></Field>

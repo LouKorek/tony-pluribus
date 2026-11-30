@@ -3,7 +3,7 @@ import { Camera, FileText, Plus, Shirt, Trash2, UserPlus } from 'lucide-react'
 import { supabase, errMsg } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { TeamBar, POS_LABEL, GRADE_LABEL, pname, useRoster, useTeamSeason, useTeams, useFileLinks, type TeamPlayer } from '../../lib/teams'
-import { Alert, Badge, Button, Card, Empty, Field, Modal, PageHeader, SearchInput, Select, Spinner, Stat, cx, useDebounced } from '../../components/ui'
+import { Alert, Badge, Button, Card, Empty, Field, Modal, PageHeader, SearchInput, Select, Spinner, Stat, cx, useDebounced, scrollX } from '../../components/ui'
 import { PlayerDrawer } from '../scouting/Players'
 import { useLatest } from '../../lib/latest'
 import { today } from '../../lib/day'
@@ -89,7 +89,7 @@ export default function SquadsPage() {
         </div>
         <Card data-tour="squad-table" className="overflow-hidden">
           {!roster ? <Spinner /> : list.length === 0 ? <Empty icon={<Shirt size={20} />} title="No players yet">{canEdit ? 'Add the players of this squad.' : ''}</Empty> : (
-            <div className="overflow-x-auto">
+            <div ref={scrollX} data-pin="" className="scroll-thin scroll-x">
               <table className="w-full min-w-[1040px] text-sm">
                 <thead><tr className="border-b border-line bg-paper/70 text-left text-xs text-muted">
                   {['Player', 'Pos.', 'Born', 'Attendance', 'Training min.', 'Matches', 'Match min.', 'Goals', 'Assists', 'Cards', '10 m', '20 m', 'Weight', 'Height', 'Eval.', ''].map((h, i) => <th key={i} className={cx('whitespace-nowrap px-3 py-2.5 font-semibold', i > 2 && i < 15 && 'text-right')}>{h}</th>)}

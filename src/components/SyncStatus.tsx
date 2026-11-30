@@ -42,7 +42,7 @@ export function SyncButton({ labels, tone = 'dark', placement = 'down-end' }: { 
         <Icon size={14} className={cx(s.syncing && 'animate-pulse')} /><span className="hidden sm:inline">{text}</span>{(s.pending + s.failed) > 0 && <span className="sm:hidden">{s.pending + s.failed}</span>}
       </button>
       {open && (
-        <div className={cx('absolute z-50 w-80 rounded-xl border border-line bg-card p-3 text-text shadow-xl', placement === 'up' ? 'bottom-full mb-2 left-0' : 'top-full mt-2', placement === 'down-end' && 'right-0', placement === 'down' && 'left-0')}>
+        <div className={cx('z-50 rounded-xl border border-line bg-card p-3 text-text shadow-xl max-sm:fixed max-sm:inset-x-3 sm:absolute sm:w-80', placement === 'up' ? 'max-sm:bottom-[calc(5rem+var(--safe-bottom))] sm:bottom-full sm:left-0 sm:mb-2' : 'max-sm:top-[calc(3.75rem+var(--safe-top))] sm:top-full sm:mt-2', placement === 'down-end' && 'sm:right-0', placement === 'down' && 'sm:left-0')}>
           <SyncPanel labels={labels} s={s} tone={tone} />
         </div>
       )}

@@ -3,7 +3,7 @@ import { Check, FileText, FolderLock, Plus, X } from 'lucide-react'
 import { supabase, errMsg } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { fileUrl, pname, useTeamSeason } from '../../lib/teams'
-import { Alert, Button, Card, Empty, Field, Modal, MultiSelect, PageHeader, SearchInput, Select, Spinner, cx, useDebounced } from '../../components/ui'
+import { Alert, Button, Card, Empty, Field, Modal, MultiSelect, PageHeader, SearchInput, Select, Spinner, cx, useDebounced, scrollX } from '../../components/ui'
 
 export const DOC_KINDS: [string, string][] = [
   ['birth_certificate', 'Birth certificate'], ['id', 'Identity'], ['registration_agreement', 'Registration agreement'], ['non_registration', 'Non-registration statement'],
@@ -63,7 +63,7 @@ export default function PlayerFilesPage() {
       {players && <p className="mb-3 text-sm text-muted"><b className="text-text">{complete}</b> of {players.length} players have every document.</p>}
       <Card data-tour="files-grid" className="overflow-hidden">
         {!players ? <Spinner /> : !shown.length ? <Empty icon={<FolderLock size={20} />} title="No players to show" /> : (
-          <div className="overflow-x-auto">
+          <div ref={scrollX} data-pin="" className="scroll-thin scroll-x">
             <table className="w-full min-w-[900px] text-sm">
               <thead><tr className="border-b border-line bg-paper/70 text-xs text-muted">
                 <th className="px-3 py-2.5 text-left font-semibold">Player</th><th className="px-3 py-2.5 text-left font-semibold">Team</th>

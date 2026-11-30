@@ -6,7 +6,7 @@ import { useAuth } from '../../lib/auth'
 import { useRefData, fmtDate } from '../../lib/scouting'
 import { fetchAll } from '../../lib/paged'
 import { equipmentName } from '../../lib/equipment'
-import { Alert, Badge, Button, Card, Drawer, Empty, Field, Input, MultiSelect, PageHeader, SearchInput, Select, Spinner, Td, Textarea, Th, cx } from '../../components/ui'
+import { Alert, Badge, Button, Card, Drawer, Empty, Field, Input, MultiSelect, PageHeader, SearchInput, Select, Spinner, Td, Textarea, Th, cx, scrollX } from '../../components/ui'
 
 const PROGRAMME: [Academy['programme_status'], string][] = [['registered', 'Registered'], ['observed', 'Observed by Tony'], ['partner', 'Partner academy'], ['official', 'Official academy']]
 interface Activity { sessions_30d: number; sessions_90d: number; last_session: string | null; matches_90d: number; last_match: string | null; players: number; with_photo: number; staff: { name: string; role: string; phone: string | null }[]; equipment: { item: string; label: string | null; good: number; worn: number; needed: number; quantity: number; condition: string }[]; equipment_updated_at: string | null; coaches: { id: string; name: string; last_seen_at: string | null }[] }
@@ -94,7 +94,7 @@ export default function AcademiesPage() {
 
       <Card className="overflow-hidden">
         {!rows || !ref.ready ? <Spinner /> : list.length === 0 ? <Empty icon={<School size={20} />} title="No academies match">Change the filters or clear the search.</Empty> : (
-          <div className="overflow-x-auto">
+          <div ref={scrollX} data-pin="" className="scroll-thin scroll-x">
             <table className="w-full min-w-[880px] text-sm">
               <thead className="border-b border-line bg-paper/70"><tr>
                 <Th>Academy</Th><Th>District</Th><Th>Contact</Th><Th>Visit</Th><Th className="text-right">Seen</Th><Th className="text-right">Selected</Th><Th className="text-right">Prev. season</Th><Th>Notes</Th><Th className="text-right">Coaches</Th>

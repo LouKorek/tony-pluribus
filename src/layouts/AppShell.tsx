@@ -4,7 +4,7 @@ import { Check, CircleHelp, LogOut, Menu, X, ChevronsUpDown } from 'lucide-react
 import { NAV, BUILD_STAGE } from '../lib/nav'
 import { useAuth } from '../lib/auth'
 import { ROLE_LABEL } from '../lib/supabase'
-import { cx, Spinner } from '../components/ui'
+import { cx, Spinner, useLockScroll } from '../components/ui'
 import { TourProvider, useTour } from '../lib/tour'
 import { STAFF_TOURS, staffTourKey } from '../lib/tours'
 import { supabase } from '../lib/supabase'
@@ -87,18 +87,21 @@ function SeasonPicker() {
   )
 }
 
-function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+function Sidebar({ onNavigate, onClose }: { onNavigate?: () => void; onClose?: () => void }) {
   const { profile, signOut, can } = useAuth()
   const review = useReviewCount()
   const role = profile?.role
   return (
-    <div className="flex h-full flex-col bg-ink text-white">
-      <div className="flex items-start justify-between px-5 pt-6 pb-5">
+    <div className="flex h-full flex-col bg-ink pt-safe text-white">
+      <div className="flex items-start justify-between pb-5 pl-5 pr-3 pt-6">
         <div>
           <Brand />
           <div className="mt-1.5 font-display uppercase text-[11px] font-semibold tracking-[.22em] text-white/40">{APP_NAME}</div>
         </div>
-        <NotificationBell placement="down" className="-mr-2 -mt-1" />
+        <div className="-mt-2 flex items-center">
+          <NotificationBell placement={onClose ? 'down-end' : 'down'} />
+          {onClose && <button onClick={onClose} className="flex h-10 w-10 items-center justify-center rounded-md text-white/60 hover:bg-white/10 hover:text-white" aria-label="Close menu"><X size={20} /></button>}
+        </div>
       </div>
 
       <SeasonPicker />
@@ -120,7 +123,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                     end={i.to === '/' || i.to === '/scouting'}
                     onClick={onNavigate}
                     className={({ isActive }) => cx(
-                      'group flex items-center gap-2.5 rounded-md px-2 py-[7px] text-[14px] transition-colors',
+                      'tap-row group flex items-center gap-2.5 rounded-md px-2 py-[7px] text-[14px] transition-colors',
                       isActive ? 'bg-neon font-semibold text-ink' : live ? 'text-white/85 hover:bg-white/6 hover:text-white' : 'text-white/40 hover:bg-white/5 hover:text-white/70',
                     )}
                   >
@@ -138,7 +141,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         })}
       </nav>
 
-      <div className="border-t border-white/10 p-3">
+      <div className="border-t border-white/10 px-3 pt-3 pb-[max(.75rem,var(--safe-bottom))]">
         <div className="mb-2 empty:hidden"><SyncButton labels={SYNC_EN} placement="up" /></div>
         <InstallButton className="mb-2" />
         <div className="flex items-center gap-3 rounded-lg px-2 py-2">
@@ -152,7 +155,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <div className="-mr-1 flex shrink-0 items-center">
             <ThemeButton className="!p-1.5 text-white/50" />
             <HelpButton className="!p-1.5" />
-            <button onClick={signOut} className="rounded-md p-1.5 text-white/50 hover:bg-white/10 hover:text-white" title="Sign out" aria-label="Sign out"><LogOut size={16} /></button>
+            <button onClick={signOut} className="rounded-md p-1.5 text-white/50 hover:bg-white/10 hover:text-white" title="Sign out" aria-label="Sign out"><LogOut size={16} className="mx-auto" /></button>
           </div>
         </div>
       </div>
@@ -183,6 +186,13 @@ export default function AppShell() {
 function Shell() {
   const [open, setOpen] = useState(false)
   const loc = useLocation()
+  useLockScroll(open)
+  useEffect(() => { setOpen(false) }, [loc.pathname])
+  useEffect(() => {
+    if (!open) return
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
+  }, [open])
   return (
     <div className="flex h-full">
       <aside className="hidden w-[248px] shrink-0 lg:block"><div className="fixed inset-y-0 w-[248px]"><Sidebar /></div></aside>
@@ -190,20 +200,23 @@ function Shell() {
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-ink/60" onClick={() => setOpen(false)} />
-          <div className="absolute inset-y-0 left-0 w-[272px] shadow-2xl">
-            <Sidebar onNavigate={() => setOpen(false)} />
-            <button onClick={() => setOpen(false)} className="absolute right-3 top-5 rounded-md p-1.5 text-white/60 hover:bg-white/10" aria-label="Close menu"><X size={18} /></button>
+          <div className="absolute inset-y-0 left-0 w-[min(300px,86vw)] shadow-2xl" role="dialog" aria-label="Menu">
+            <Sidebar onNavigate={() => setOpen(false)} onClose={() => setOpen(false)} />
           </div>
         </div>
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-white/10 bg-ink px-4 text-white lg:hidden">
-          <button onClick={() => setOpen(true)} className="rounded-md p-1.5 hover:bg-white/10" aria-label="Open menu"><Menu size={20} /></button>
-          <Brand compact />
-          <div className="flex items-center gap-1"><SyncButton labels={SYNC_EN} /><ThemeButton className="text-white/70" /><NotificationBell className="text-white/70" placement="down-end" /><HelpButton className="text-white/70" /></div>
+        <header className="sticky top-0 z-30 border-b border-white/10 bg-ink pt-safe text-white lg:hidden">
+          <div className="px-safe"><div className="relative flex h-14 items-center justify-between px-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <button onClick={() => setOpen(true)} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md hover:bg-white/10" aria-label="Open menu" aria-expanded={open}><Menu size={22} /></button>
+              <Brand compact />
+            </div>
+            <div className="flex items-center"><SyncButton labels={SYNC_EN} /><ThemeButton className="text-white/70" /><NotificationBell className="text-white/70" placement="down-end" /><HelpButton className="text-white/70" /></div>
+          </div></div>
         </header>
-        <main key={loc.pathname} className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 sm:px-8 sm:py-9">
+        <main key={loc.pathname} className="mx-auto w-full max-w-[1440px] flex-1 px-[max(1rem,var(--safe-left))] pt-5 pb-[max(2rem,var(--safe-bottom))] sm:px-8 sm:py-9">
           <Suspense fallback={<Spinner />}><Outlet /></Suspense>
         </main>
       </div>

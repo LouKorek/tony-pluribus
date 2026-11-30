@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase'
 import { useAuth, isAdmin } from '../lib/auth'
 import { useRefData } from '../lib/scouting'
 import { useFileLinks } from '../lib/teams'
-import { Alert, Badge, Button, Card, Empty, Input, PageHeader, SearchInput, Segmented, Select, Spinner, Stat, cx } from '../components/ui'
+import { Alert, Badge, Button, Card, Empty, Input, PageHeader, SearchInput, Segmented, Select, Spinner, Stat, PHONE, cx, scrollX, useMedia } from '../components/ui'
 import { PlayerDrawer } from './scouting/Players'
 import { REVIEW_KIND as KIND } from '../lib/review'
 
@@ -33,6 +33,11 @@ export default function ReviewPage() {
   const [area, setArea] = useState<Area | 'all'>('all')
   const [q, setQ] = useState('')
   const [shut, setShut] = useState<Record<string, boolean>>({})
+  const [more, setMore] = useState<Record<string, number>>({})
+  const phone = useMedia(PHONE)
+  // A long screen is no help on a phone: there a group opens when asked, and shows a handful at a time.
+  const OPEN_UP_TO = phone ? 3 : 12
+  const PAGE = phone ? 6 : 30
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [openPlayer, setOpenPlayer] = useState<string | null>(null)
@@ -97,7 +102,7 @@ export default function ReviewPage() {
 
       <div className="mb-4 flex flex-col gap-2 lg:flex-row lg:items-center" data-tour="review-filters">
         <Segmented value={view} onChange={setView} options={[{ value: 'open', label: 'To decide' }, { value: 'decided', label: 'Decided' }]} />
-        <div className="scroll-thin overflow-x-auto"><Segmented value={area} onChange={setArea} options={[{ value: 'all', label: 'All', count: count('all') }, ...(Object.keys(AREA_LABEL) as Area[]).filter(a => count(a) > 0).map(a => ({ value: a, label: AREA_LABEL[a], count: count(a) }))]} /></div>
+        <div ref={scrollX} className="scroll-thin scroll-x min-w-0 [&>div]:max-w-none [&>div]:flex-nowrap"><Segmented value={area} onChange={setArea} options={[{ value: 'all', label: 'All', count: count('all') }, ...(Object.keys(AREA_LABEL) as Area[]).filter(a => count(a) > 0).map(a => ({ value: a, label: AREA_LABEL[a], count: count(a) }))]} /></div>
         <SearchInput className="lg:ml-auto lg:w-64" value={q} onChange={setQ} placeholder="Find a name" />
       </div>
       {only && <div className="mb-3 flex items-center gap-2 text-sm"><span className="text-muted">Showing the one item you opened.</span><button onClick={() => setParams({})} className="inline-flex items-center gap-1 font-semibold text-royal hover:underline"><X size={14} /> Show everything</button></div>}
@@ -117,20 +122,22 @@ export default function ReviewPage() {
       ) : (
         <div className="space-y-4" data-tour="review-groups">
           {groups.map(([kind, list]) => {
-            const closed = shut[kind] ?? (!only && list.length > 12)
+            const closed = shut[kind] ?? (!only && list.length > OPEN_UP_TO)
+            const upTo = more[kind] ?? PAGE
             return (
               <Card key={kind} className="overflow-hidden">
                 <button onClick={() => setShut(s => ({ ...s, [kind]: !closed }))} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-paper/60">
                   {closed ? <ChevronRight size={16} className="text-muted" /> : <ChevronDown size={16} className="text-muted" />}
                   <span className={cx('h-2.5 w-2.5 shrink-0 rounded-full', list.some(x => x.severity === 1) ? 'bg-danger' : list.some(x => x.severity === 2) ? 'bg-warn' : 'bg-black/25')} />
                   <span className="min-w-0 flex-1"><span className="font-display text-lg font-semibold leading-tight">{KIND[kind]?.[0] ?? kind}</span>
-                    <span className="block truncate text-sm text-muted">{KIND[kind]?.[1] ?? ''}</span></span>
+                    <span className="block text-sm text-muted sm:truncate">{KIND[kind]?.[1] ?? ''}</span></span>
                   <span className="rounded-full bg-ink px-2.5 py-0.5 text-xs font-bold text-white">{list.length}</span>
                 </button>
                 {!closed && (
                   <div className="divide-y divide-line border-t border-line">
                     {kind === 'squad_no_pathway' && canDecide && <BulkRoute list={list} decide={decide} />}
-                    {list.map(i => <Item key={i.id} it={i} canDecide={canDecide} decide={decide} openPlayer={setOpenPlayer} doc={links[(i.data.file_id as string) ?? '']} />)}
+                    {list.slice(0, upTo).map(i => <Item key={i.id} it={i} canDecide={canDecide} decide={decide} openPlayer={setOpenPlayer} doc={links[(i.data.file_id as string) ?? '']} />)}
+                    {list.length > upTo && <button onClick={() => setMore(m => ({ ...m, [kind]: upTo + PAGE }))} className="w-full px-4 py-3 text-sm font-semibold text-royal hover:bg-paper/60">Show {Math.min(PAGE, list.length - upTo)} more · {list.length - upTo} left</button>}
                   </div>
                 )}
               </Card>

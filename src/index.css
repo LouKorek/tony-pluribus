@@ -75,7 +75,9 @@
 :root[data-theme="dark"] img.invert-night { filter: invert(1); }
 
 html, body, #root { height: 100%; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
+  -webkit-tap-highlight-color: transparent;
   background: var(--color-paper);
   color: var(--color-text);
   transition: background-color .2s ease, color .2s ease;
@@ -113,6 +115,69 @@ body {
   body.print-only * { visibility: hidden; }
   body.print-only .print-area, body.print-only .print-area * { visibility: visible; }
   body.print-only .print-area { position: fixed; left: 0; top: 0; width: 100%; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* ── Every device ─────────────────────────────────────────────────────────────────────────────────────────────
+   The rules below are the one place that decides how the system feels under a finger. They sit outside the
+   Tailwind layers on purpose: an unlayered rule wins over a utility class, so a screen cannot opt out by accident.
+   A control that must stay small (a mark inside another control) says so with the class "tap-auto". */
+
+/* the notch, the rounded corners and the home bar of a phone: the bars keep clear of them */
+:root { --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); --safe-left: env(safe-area-inset-left, 0px); --safe-right: env(safe-area-inset-right, 0px); }
+.pt-safe { padding-top: var(--safe-top); }
+.pb-safe { padding-bottom: var(--safe-bottom); }
+.px-safe { padding-left: var(--safe-left); padding-right: var(--safe-right); }
+
+/* a group of fields never pushes its window wider than the screen (a fieldset is as wide as its widest row otherwise) */
+fieldset { min-width: 0; }
+
+/* a tap answers at once, and a double tap never zooms a control */
+button, a, select, summary, label, [role="button"], input { touch-action: manipulation; }
+
+/* a window that is open holds the page behind it still */
+html.locked, html.locked body { overflow: hidden; overscroll-behavior: none; }
+
+@media (pointer: coarse) {
+  /* a finger needs 40px; the main buttons and the fields of a form get 44 */
+  button, [role="button"], summary, select,
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]) { min-height: 40px; }
+  button, [role="button"] { min-width: 40px; }
+  .h-10:is(button, input, select, a), select.h-10, textarea { min-height: 44px; }
+  /* iPhone zooms the whole page into a field whose text is smaller than 16px */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { font-size: 16px; }
+  input[type="checkbox"], input[type="radio"] { width: 24px; height: 24px; flex-shrink: 0; }
+  /* a link drawn as a button or as a row (icon and words) is tapped like one */
+  a[class~="inline-flex"], a[class~="flex"] { min-height: 40px; min-width: 40px; align-items: center; }
+  /* text nobody can read on a phone */
+  .text-\[9px\] { font-size: 11.5px; }
+  .text-\[10px\], .text-\[11px\] { font-size: 12px; }
+  .label-caps { font-size: 12px; }
+  /* a row of a list that is tapped as a whole */
+  .tap-row { min-height: 44px; }
+  .tap-auto, .tap-auto:is(button, [role="button"]) { min-height: 0; min-width: 0; }
+}
+
+/* A wide table scrolls sideways inside its own frame. The frame fades at the edge that hides more, and on a
+   phone the first column (the name) stays in place while the rest moves. */
+.scroll-x { overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+.scroll-x[data-more~="end"] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+.scroll-x[data-more="start"]:not([data-pin]) { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); }
+.scroll-x[data-more="start end"]:not([data-pin]) { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+/* a column of a grid may get narrower than what is inside it: the inside scrolls or wraps, the page never grows
+   sideways (a screen that needs otherwise sets its own min-w-…) */
+@layer base {
+  .grid > * { min-width: 0; }
+}
+@layer base {
+  @media (max-width: 639px) {
+    .scroll-x[data-pin] > table > * > tr > :first-child {
+      position: sticky; left: 0; z-index: 2; max-width: 46vw; white-space: normal; overflow-wrap: break-word;
+      background-color: var(--color-card);
+      background-image: linear-gradient(var(--row-tint, transparent), var(--row-tint, transparent));
+    }
+    .scroll-x[data-pin] > table > thead > tr > :first-child { background-color: var(--color-paper); z-index: 3; }
+    .scroll-x[data-pin][data-more~="start"] > table > * > tr > :first-child { box-shadow: 8px 0 10px -8px rgba(0, 0, 0, .28); }
+  }
 }
 
 /* native drop-down lists always readable, whatever the colour of the control around them */

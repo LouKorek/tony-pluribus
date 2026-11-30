@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Dumbbell, FileText, Plus } from 'lucide-react'
+import { ChevronDown, ChevronRight, Dumbbell, FileText, Plus } from 'lucide-react'
 import { supabase, errMsg } from '../../lib/supabase'
 import { today } from '../../lib/day'
 import { useAuth } from '../../lib/auth'
 import { TeamBar, useFileLinks, useTeamSeason, useTeams, type TrainingPlan } from '../../lib/teams'
-import { Alert, Badge, Button, Card, DeleteButton, Empty, Field, Input, Modal, PageHeader, Spinner, Textarea } from '../../components/ui'
+import { Alert, Badge, Button, Card, DeleteButton, Empty, Field, Input, Modal, PageHeader, Spinner, Textarea, PHONE, useMedia } from '../../components/ui'
 
-const monthLabel = (m: string) => new Date(m + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
+const monthLabel = (m: string) => { const d = new Date(m + '-01T00:00:00'); return isNaN(d.getTime()) ? m : d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) }
 
 export default function TrainingPage() {
   const { can, inTeam } = useAuth()
@@ -14,6 +14,8 @@ export default function TrainingPage() {
   const { teams, team, pick } = useTeams(season?.id)
   const [plans, setPlans] = useState<TrainingPlan[] | null>(null)
   const [editing, setEditing] = useState<TrainingPlan | 'new' | null>(null)
+  const [closed, setClosed] = useState<Record<string, boolean>>({})
+  const phone = useMedia(PHONE)
   const canEdit = can('training', 2) && inTeam(team?.id)
   const files = useFileLinks(plans?.map(p => p.file_id) ?? [])
 
@@ -39,10 +41,13 @@ export default function TrainingPage() {
         <Card><Empty icon={<Dumbbell size={20} />} title="No session plans yet">{canEdit ? 'Add the first plan of the season.' : ''}</Empty></Card>
       ) : (
         <div data-tour="plans" className="space-y-6">
-          {byMonth.map(([m, list]) => (
+          {byMonth.map(([m, list], at) => { const shut = closed[m] ?? (phone && at > 0); return (
             <section key={m}>
-              <div className="mb-2 flex items-baseline justify-between"><h2 className="font-display text-xl font-semibold ">{m === 'Undated' ? m : monthLabel(m)}</h2><span className="text-sm text-muted">{list.length} session{list.length > 1 ? 's' : ''}</span></div>
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {/* on a phone a season of plans is a long way to scroll: the newest month is open, the others open when tapped */}
+              <button type="button" onClick={() => setClosed(c => ({ ...c, [m]: !shut }))} aria-expanded={!shut} className="mb-2 flex w-full items-center justify-between gap-2 text-left">
+                <h2 className="flex items-center gap-1.5 font-display text-xl font-semibold">{shut ? <ChevronRight size={18} className="text-muted" /> : <ChevronDown size={18} className="text-muted" />}{m === 'Undated' ? m : monthLabel(m)}</h2><span className="text-sm text-muted">{list.length} session{list.length > 1 ? 's' : ''}</span>
+              </button>
+              {!shut && <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 {list.map(p => (
                   <Card key={p.id} className="flex flex-col p-3">
                     <div className="flex items-center justify-between gap-2">
@@ -53,13 +58,14 @@ export default function TrainingPage() {
                     {p.objective && <div className="mt-2 text-sm">{p.objective}</div>}
                     <div className="mt-auto flex items-center justify-between pt-3">
                       {p.file_id && files[p.file_id] ? <a href={files[p.file_id].url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-royal hover:underline"><FileText size={13} /> Plan{files[p.file_id].ext ? ` (${files[p.file_id].ext?.toUpperCase()})` : ''}</a> : <span />}
-                      {canEdit && <button onClick={() => setEditing(p)} className="text-xs font-semibold text-muted hover:text-text">Edit</button>}
+                      {canEdit && <button onClick={() => setEditing(p)} className="-mb-2 -mr-2 rounded-md px-2 text-[13px] font-semibold text-muted hover:bg-black/5 hover:text-text">Edit</button>}
                     </div>
                   </Card>
                 ))}
-              </div>
+              </div>}
             </section>
-          ))}
+          ) })}
+          
         </div>
       )}
       {editing && team && <PlanModal teamId={team.id} plan={editing === 'new' ? null : editing} next={Math.max(0, ...(plans ?? []).map(p => p.number ?? 0)) + 1} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load() }} />}
@@ -84,8 +90,8 @@ function PlanModal({ teamId, plan, next, onClose, onDone }: { teamId: string; pl
     <Modal open title={plan ? 'Edit session plan' : 'New session plan'} onClose={onClose}
       footer={<div className="flex w-full justify-between">{plan ? <DeleteButton onConfirm={remove} /> : <span />}<div className="flex gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} onClick={save}>Save</Button></div></div>}>
       <div className="space-y-4">
-        <div className="grid grid-cols-3 gap-3">
-          <Field label="Date"><Input type="date" value={f.day} onChange={e => setF({ ...f, day: e.target.value })} /></Field>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div className="col-span-2 sm:col-span-1"><Field label="Date"><Input type="date" value={f.day} onChange={e => setF({ ...f, day: e.target.value })} /></Field></div>
           <Field label="Session no."><Input type="number" value={f.number} onChange={e => setF({ ...f, number: e.target.value })} /></Field>
           <Field label="Microcycle"><Input value={f.microcycle} onChange={e => setF({ ...f, microcycle: e.target.value })} placeholder="Microcycle 4" /></Field>
         </div>

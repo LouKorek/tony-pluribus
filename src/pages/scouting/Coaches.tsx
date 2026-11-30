@@ -6,7 +6,7 @@ import { useAuth } from '../../lib/auth'
 import { useRefData, fmtDate } from '../../lib/scouting'
 import { useGeo, usePointsName } from '../../lib/brand'
 import { fmtWhen } from '../../lib/notifications'
-import { Alert, Badge, Button, Card, Drawer, Empty, Field, Input, MultiSelect, PageHeader, SearchInput, Segmented, Select, Spinner, Stat, Td, Textarea, Th, cx } from '../../components/ui'
+import { Alert, Badge, Button, Card, Drawer, Empty, Field, Input, MultiSelect, PageHeader, SearchInput, Segmented, Select, Spinner, Stat, Td, Textarea, Th, cx, scrollX } from '../../components/ui'
 
 interface Row {
   id: string; name: string; username: string; phone: string | null; status: string; last_seen_at: string | null; created_at: string
@@ -96,9 +96,9 @@ export default function CoachesPage() {
       </div>
 
       {rows === null ? <div className="mt-8"><Spinner /></div> : view === 'coaches' ? (
-        <Card className="mt-4 overflow-x-auto" data-tour="main table">
+        <Card ref={scrollX} data-pin="" className="scroll-thin mt-4 scroll-x" data-tour="main table">
           {list.length === 0 ? <Empty icon={<Users2 size={20} />} title="No coaches match">Change the filters or wait for coaches to sign up with the join link.</Empty> : (
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[820px] text-sm">
               <thead className="border-b border-line bg-paper/60"><tr>
                 <Th>Coach</Th><Th>Academy</Th><Th>Status</Th><Th className="text-right">Active players</Th><Th className="text-right">Training 30d</Th><Th className="text-right">Submitted{fs}</Th><Th className="text-right">Selected{fs}</Th><Th className="text-right">Season {pn.short}</Th><Th>Level</Th><Th>Review</Th><Th>Last seen</Th>
               </tr></thead>
@@ -123,13 +123,13 @@ export default function CoachesPage() {
           )}
         </Card>
       ) : (
-        <Card className="mt-4 overflow-x-auto" data-tour="board">
+        <Card ref={scrollX} data-pin="" className="scroll-thin mt-4 scroll-x" data-tour="board">
           {!board?.length ? <Empty icon={<Trophy size={20} />} title={`No ${pn.many} yet this season`}>The board fills as coaches add players, log training and come to camps.</Empty> : (
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[620px] text-sm">
               <thead className="border-b border-line bg-paper/60"><tr><Th className="w-16">Rank</Th><Th>Academy</Th><Th>{geo.district}</Th><Th>{geo.region}</Th><Th className="text-right">Season {pn.many}</Th></tr></thead>
               <tbody className="divide-y divide-line">
                 {board.map(r => (
-                  <tr key={r.academy_id} className={cx(r.rank <= 3 && 'bg-neon/10')}>
+                  <tr key={r.academy_id} className={cx(r.rank <= 3 && 'bg-neon/10 [--row-tint:color-mix(in_srgb,var(--color-neon)_10%,transparent)]')}>
                     <Td className="font-display text-lg font-semibold">#{r.rank}</Td>
                     <Td className="font-semibold">{r.name}</Td><Td>{r.district}</Td><Td>{r.region}</Td>
                     <Td className="text-right font-display text-lg font-semibold tabular-nums">{r.points}</Td>

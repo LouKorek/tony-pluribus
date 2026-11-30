@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { CheckCircle2, CircleAlert, Clock, FileSpreadsheet, RefreshCcw, Users } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
-import { Alert, Badge, Button, Card, Modal, PageHeader, Stat } from '../components/ui'
+import { Alert, Badge, Button, Card, Modal, PageHeader, Stat, scrollX } from '../components/ui'
 
 interface State { last_run_at: string | null; last_ok_at: string | null; last_status: string | null; last_error: string | null; delta_link: string | null }
 interface Run { id: string; started_at: string; finished_at: string | null; status: 'running' | 'ok' | 'error'; full_scan: boolean; scheduled?: boolean; changed: number; deleted: number; error: string | null }
@@ -145,14 +145,14 @@ export default function SyncCenterPage() {
             <div className="text-xs font-semibold text-muted">Content inside the files</div>
             <div className="text-xs text-muted">Squads, presence, tests, match stats, evaluations, finance and weekly reports come from the workbooks, and the score of a match from its report; plans, photos and documents are linked by name. The files are the source of truth: what is in them is what the screens show.</div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button onClick={reread} disabled={busy}>Re-read all workbooks</Button>
             <Button variant="primary" loading={busy} onClick={() => run({ content: true })}><FileSpreadsheet size={15} /> Reconcile content now</Button>
           </div>
         </div>
         {!content ? <p className="px-4 py-6 text-center text-sm text-muted">Loading…</p> : (
           <div className="grid gap-0 lg:grid-cols-[1fr_auto]">
-            <table className="w-full text-sm">
+            <div ref={scrollX} data-pin="" className="scroll-x scroll-thin"><table className="w-full min-w-[520px] text-sm">
               <thead><tr className="text-left text-xs text-muted"><th className="px-4 py-2 font-medium">Workbooks</th><th className="px-2 py-2 text-right font-medium">Files</th><th className="px-2 py-2 text-right font-medium">Read</th><th className="px-2 py-2 text-right font-medium">Pending</th><th className="px-2 py-2 text-right font-medium">Errors</th><th className="px-4 py-2 font-medium">Last read</th></tr></thead>
               <tbody className="divide-y divide-line">
                 {content.kinds.map(k => (
@@ -167,7 +167,7 @@ export default function SyncCenterPage() {
                 ))}
                 {!content.kinds.length && <tr><td colSpan={6} className="px-4 py-4 text-center text-muted">No workbook recognised in the index yet.</td></tr>}
               </tbody>
-            </table>
+            </table></div>
             <div className="grid grid-cols-5 gap-3 border-t border-line p-4 lg:grid-cols-1 lg:border-l lg:border-t-0">
               {([['plans', 'Training plans'], ['reports', 'Match reports'], ['evaluations', 'Individual reports'], ['photos', 'Player photos'], ['documents', 'Player documents']] as const).map(([k, l]) => (
                 <div key={k}><div className="text-lg font-semibold tabular-nums">{content.linked[k]}</div><div className="text-xs text-muted">{l} linked</div></div>

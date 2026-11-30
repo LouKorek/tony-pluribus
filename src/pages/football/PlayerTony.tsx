@@ -3,7 +3,7 @@ import { Camera, FileText, Flag } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { GRADE_LABEL, METRIC_LABEL, POS_LABEL, useFileLinks, type Measurement } from '../../lib/teams'
-import { Badge, cx } from '../../components/ui'
+import { Badge, cx, scrollX } from '../../components/ui'
 import { useLatest } from '../../lib/latest'
 
 interface Membership { position: string | null; status: string; team: { id: string; name: string; season: { label: string } } }
@@ -82,7 +82,7 @@ export function PlayerTony({ playerId, photoId }: { playerId: string; photoId?: 
         </Link>
       )}
       {att.length > 0 && (
-        <div className="mt-3 overflow-x-auto rounded-lg border border-line">
+        <div ref={scrollX} data-pin="" className="scroll-thin mt-3 scroll-x rounded-lg border border-line">
           <table className="w-full text-xs">
             <thead><tr className="bg-paper text-left text-[10px] uppercase tracking-wide text-muted">
               {['Season · team', 'Attendance', 'With the team', 'Other Tony team', 'Match day', 'National team', 'Injured / sick', 'Excused', 'Absent'].map((h, i) => <th key={h} className={cx('whitespace-nowrap px-2.5 py-1.5 font-semibold', i > 0 && 'text-right')}>{h}</th>)}

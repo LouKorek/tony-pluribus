@@ -3,7 +3,7 @@ import { FileText, Star } from 'lucide-react'
 import { supabase, errMsg } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { GRADE_LABEL, pname, useFileLinks, useTeamSeason, type Evaluation } from '../../lib/teams'
-import { Alert, Card, Empty, MultiSelect, PageHeader, Select, Spinner, Textarea, cx } from '../../components/ui'
+import { Alert, Card, Empty, MultiSelect, PageHeader, Select, Spinner, Textarea, cx, scrollX } from '../../components/ui'
 import { EditedMark, changedFields, useManualEdits, type EditValue, type ManualEdit } from '../../lib/edits'
 
 interface Row { player_id: string; first_name: string; last_name: string; birth_year: number | null; teams: string[]; ev: Evaluation | null }
@@ -92,7 +92,7 @@ export default function EvaluationsPage() {
           })}
         </div>
         <Card data-tour="eval-table" className="overflow-hidden">
-          <div className="overflow-x-auto">
+          <div ref={scrollX} data-pin="" className="scroll-thin scroll-x">
             <table className="w-full min-w-[820px] text-sm">
               <thead><tr className="border-b border-line bg-paper/70 text-left text-xs text-muted">{['Player', 'Born', 'Team', 'Grade', 'Summary', 'Report'].map(h => <th key={h} className="px-3 py-2.5 font-semibold">{h}</th>)}</tr></thead>
               <tbody>{shown.map(r => {

@@ -4,7 +4,7 @@ import { ArrowRight, Sparkles, X } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useRefData, useSeasonGroups, POOL_LABEL, ageGroupFor, type PoolStatus } from '../../lib/scouting'
-import { Card, Empty, MultiSelect, PageHeader, SearchInput, Segmented, Spinner, cx } from '../../components/ui'
+import { Card, Empty, MultiSelect, PageHeader, SearchInput, Segmented, Spinner, cx, scrollX } from '../../components/ui'
 import { PlayerDrawer } from './Players'
 
 /** One player of the season: where he stands and how each stage ended for him. */
@@ -147,7 +147,7 @@ export default function PoolPage() {
         </div>
         {filtered && <div className="mb-2 text-sm text-muted"><b className="text-text">{list.length.toLocaleString()}</b> of {st!.total.toLocaleString()} players match</div>}
 
-        <div className="scroll-thin -mx-4 flex gap-3 overflow-x-auto px-4 pb-3 sm:-mx-8 sm:px-8" data-tour="columns">
+        <div ref={scrollX} className="scroll-thin -mx-4 flex gap-3 scroll-x px-4 pb-3 sm:-mx-8 sm:px-8" data-tour="columns">
           {COLUMNS.filter(c => !empties.includes(c)).map(col => {
             const items = list.filter(p => p.status === col.key)
             const stage = col.stage

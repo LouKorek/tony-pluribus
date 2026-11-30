@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { X, Loader2 } from 'lucide-react'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
@@ -53,7 +53,7 @@ export function Textarea(p: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return <textarea {...p} className={cx(inputCls, width(p.className), 'py-2', p.className)} />
 }
 
-export function Card({ children, className, ...rest }: { children: ReactNode; className?: string; 'data-tour'?: string }) {
+export function Card({ children, className, ...rest }: HTMLAttributes<HTMLDivElement> & { ref?: Ref<HTMLDivElement>; 'data-tour'?: string }) {
   return <div {...rest} className={cx('rounded-xl border border-line bg-card', className)}>{children}</div>
 }
 
@@ -84,6 +84,33 @@ export function PageHeader({ eyebrow, title, description, actions }: { eyebrow?:
   )
 }
 
+/** Does the device match a media query right now? Used where a phone gets a different part, not just a different size. */
+export function useMedia(query: string) {
+  const [on, setOn] = useState(() => typeof matchMedia === 'function' && matchMedia(query).matches)
+  useEffect(() => {
+    const m = matchMedia(query)
+    const h = () => setOn(m.matches)
+    h(); m.addEventListener('change', h)
+    return () => m.removeEventListener('change', h)
+  }, [query])
+  return on
+}
+export const PHONE = '(max-width: 639px)'
+export const TOUCH = '(pointer: coarse)'
+
+/** While a window is open the page behind it does not scroll. Windows can stack, so the lock is counted. */
+let locks = 0
+export function useLockScroll(on: boolean) {
+  useEffect(() => {
+    if (!on) return
+    locks += 1
+    document.documentElement.classList.add('locked')
+    return () => { locks -= 1; if (locks <= 0) { locks = 0; document.documentElement.classList.remove('locked') } }
+  }, [on])
+}
+
+const closeCls = 'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-black/5 hover:text-text'
+
 export function Modal({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   useEffect(() => {
     if (!open) return
@@ -91,16 +118,18 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
   }, [open, onClose])
+  useLockScroll(open)
   if (!open) return null
+  // On a phone the window is a sheet that rises from the bottom edge; from a tablet up it sits in the middle.
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/60 p-0 sm:items-center sm:p-6" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div className={cx('flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl bg-card shadow-2xl sm:rounded-2xl', wide ? 'sm:max-w-2xl' : 'sm:max-w-lg')} role="dialog" aria-modal="true" aria-label={title}>
-        <div className="flex items-center justify-between border-b border-line px-5 py-4">
-          <h2 className="font-display text-xl font-semibold tracking-tight">{title}</h2>
-          <button onClick={onClose} className="rounded-md p-1 text-muted hover:bg-black/5 hover:text-text" aria-label="Close"><X size={18} /></button>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/60 p-0 pt-safe sm:items-center sm:p-6" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+      <div className={cx('flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-card shadow-2xl sm:max-h-[88dvh] sm:rounded-2xl', wide ? 'sm:max-w-2xl' : 'sm:max-w-lg')} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="flex items-center justify-between gap-3 border-b border-line py-2 pl-5 pr-2 sm:py-3 sm:pr-3">
+          <h2 className="min-w-0 font-display text-xl font-semibold leading-tight tracking-tight">{title}</h2>
+          <button onClick={onClose} className={closeCls} aria-label="Close"><X size={20} /></button>
         </div>
-        <div className="scroll-thin flex-1 overflow-y-auto px-5 py-5">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-line bg-paper/60 px-5 py-3">{footer}</div>}
+        <div className={cx('scroll-thin flex-1 overflow-y-auto overscroll-contain px-5 py-5', !footer && 'pb-[max(1.25rem,var(--safe-bottom))]')}>{children}</div>
+        {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line bg-paper/60 px-5 pt-3 pb-[max(.75rem,var(--safe-bottom))] max-sm:[&>button]:flex-1">{footer}</div>}
       </div>
     </div>
   )
@@ -126,10 +155,12 @@ export function Spinner() {
 }
 
 export function Stat({ label, value, sub, accent }: { label: string; value: ReactNode; sub?: ReactNode; accent?: boolean }) {
+  // a long figure (a sum of money, a word) is set smaller on a phone so it stays inside its tile
+  const long = typeof value === 'string' || typeof value === 'number' ? String(value).length : 0
   return (
-    <Card className={cx('p-4', accent && 'border-ink bg-ink text-white')}>
+    <Card className={cx('min-w-0 p-4', accent && 'border-ink bg-ink text-white')}>
       <div data-tour="stat" className={cx('label-caps', accent ? 'text-neon' : 'text-muted')}>{label}</div>
-      <div className="mt-1 font-display text-4xl font-semibold leading-none">{value}</div>
+      <div className={cx('mt-1 break-words font-display font-semibold leading-none sm:text-4xl', long >= 9 ? 'text-2xl' : long >= 7 ? 'text-3xl' : 'text-4xl')}>{value}</div>
       {sub && <div className={cx('mt-1.5 text-xs', accent ? 'text-white/60' : 'text-muted')}>{sub}</div>}
     </Card>
   )
@@ -148,19 +179,21 @@ export function Drawer({ open, onClose, title, subtitle, children, footer, width
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
   }, [open, onClose])
+  useLockScroll(open)
   if (!open) return null
+  // A card that slides in from the side; on a phone it takes the whole screen.
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-ink/50" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
       <div className="flex h-full w-full flex-col bg-card shadow-2xl" style={{ maxWidth: width }} role="dialog" aria-modal="true">
-        <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
-          <div className="min-w-0">
-            <h2 className="truncate font-display text-2xl font-semibold leading-tight tracking-tight">{title}</h2>
+        <div className="flex items-start justify-between gap-3 border-b border-line pb-3 pl-5 pr-2 pt-[max(.75rem,var(--safe-top))] sm:pr-3">
+          <div className="min-w-0 py-1">
+            <h2 className="font-display text-2xl font-semibold leading-tight tracking-tight sm:truncate">{title}</h2>
             {subtitle && <div className="mt-0.5 text-sm text-muted">{subtitle}</div>}
           </div>
-          <button onClick={onClose} className="rounded-md p-1 text-muted hover:bg-black/5 hover:text-text" aria-label="Close"><X size={18} /></button>
+          <button onClick={onClose} className={closeCls} aria-label="Close"><X size={20} /></button>
         </div>
-        <div className="scroll-thin flex-1 overflow-y-auto px-5 py-5">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-line bg-paper/60 px-5 py-3">{footer}</div>}
+        <div className={cx('scroll-thin flex-1 overflow-y-auto overscroll-contain px-5 py-5', !footer && 'pb-[max(1.25rem,var(--safe-bottom))]')}>{children}</div>
+        {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line bg-paper/60 px-5 pt-3 pb-[max(.75rem,var(--safe-bottom))] max-sm:[&>button]:flex-1">{footer}</div>}
       </div>
     </div>
   )
@@ -168,7 +201,7 @@ export function Drawer({ open, onClose, title, subtitle, children, footer, width
 
 export function Segmented<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; count?: number }[] }) {
   return (
-    <div data-tour="tabs" className="inline-flex flex-wrap gap-1 rounded-lg bg-black/5 p-1">
+    <div data-tour="tabs" className="inline-flex max-w-full shrink-0 flex-wrap gap-1 rounded-lg bg-black/5 p-1">
       {options.map(o => (
         <button key={o.value} type="button" onClick={() => onChange(o.value)}
           className={cx('flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold transition-colors', value === o.value ? 'bg-card text-text shadow-sm' : 'text-muted hover:text-text')}>
@@ -188,6 +221,30 @@ export function SearchInput({ value, onChange, placeholder, className }: { value
         className="h-10 w-full rounded-lg border border-line-2 bg-card pl-9 pr-3 text-[15px] placeholder:text-faint focus:border-ink focus:outline-none focus:ring-2 focus:ring-neon/70" />
     </div>
   )
+}
+
+/** A frame for anything wider than the screen, most of all a table: ref={scrollX} className="scroll-x". It scrolls
+ *  sideways inside itself and fades at the edge that hides more. With data-pin a phone keeps the first column of the
+ *  table in place while the rest moves. The rules are in index.css. */
+export function scrollX(el: HTMLElement | null) {
+  if (!el) return
+  const measure = () => {
+    const max = el.scrollWidth - el.clientWidth
+    const more = max <= 2 ? '' : [el.scrollLeft > 2 && 'start', el.scrollLeft < max - 2 && 'end'].filter(Boolean).join(' ')
+    if (more) el.setAttribute('data-more', more); else el.removeAttribute('data-more')
+  }
+  measure()
+  const ro = new ResizeObserver(measure)
+  ro.observe(el)
+  const watch = () => { [...el.children].forEach(c => ro.observe(c)); measure() }
+  watch()
+  const mo = new MutationObserver(watch)
+  mo.observe(el, { childList: true })
+  el.addEventListener('scroll', measure, { passive: true })
+  return () => { ro.disconnect(); mo.disconnect(); el.removeEventListener('scroll', measure) }
+}
+export function ScrollX({ children, className, pin = true, ...rest }: HTMLAttributes<HTMLDivElement> & { pin?: boolean }) {
+  return <div ref={scrollX} {...rest} data-pin={pin ? '' : undefined} className={cx('scroll-x scroll-thin', className)}>{children}</div>
 }
 
 export function Th({ children, className }: { children?: ReactNode; className?: string }) {
@@ -219,13 +276,14 @@ export function MultiSelect({ options, value, onChange, placeholder = 'All', cla
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const [up, setUp] = useState(false)
+  const [end, setEnd] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
     const h = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false) }
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('mousedown', h); document.addEventListener('keydown', k)
-    if (box.current) setUp(box.current.getBoundingClientRect().bottom > window.innerHeight - 300)
+    if (box.current) { const r = box.current.getBoundingClientRect(); setUp(r.bottom > window.innerHeight - 300 && r.top > 300); setEnd(r.left + Math.max(r.width, 220) > window.innerWidth - 8) }
     return () => { document.removeEventListener('mousedown', h); document.removeEventListener('keydown', k) }
   }, [open])
   const sel = new Set(value)
@@ -239,25 +297,25 @@ export function MultiSelect({ options, value, onChange, placeholder = 'All', cla
         className={cx('flex h-10 w-full items-center justify-between gap-2 rounded-lg border border-line-2 bg-card px-3 text-left text-[15px] focus:border-ink focus:outline-none focus:ring-2 focus:ring-neon/70 disabled:opacity-60', value.length ? 'text-text' : 'text-muted')}>
         <span className="truncate">{label}</span>
         <span className="flex items-center gap-1">
-          {value.length > 0 && !disabled && <span role="button" tabIndex={-1} aria-label="Clear" onMouseDown={e => { e.stopPropagation(); onChange([]) }} className="rounded p-0.5 text-faint hover:bg-black/5 hover:text-text"><X size={13} /></span>}
+          {value.length > 0 && !disabled && <span role="button" tabIndex={-1} aria-label="Clear" onMouseDown={e => { e.stopPropagation(); onChange([]) }} className="tap-auto -my-1 rounded p-2 text-faint hover:bg-black/5 hover:text-text"><X size={14} /></span>}
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-faint"><path d="m6 9 6 6 6-6" /></svg>
         </span>
       </button>
       {open && (
-        <div className={cx('absolute left-0 z-40 w-full min-w-[220px] overflow-hidden rounded-lg border border-line bg-card shadow-xl', up ? 'bottom-full mb-1' : 'top-full mt-1')} role="listbox" aria-multiselectable="true">
-          {(searchable ?? options.length > 8) && <div className="border-b border-line p-2"><input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search" className="h-8 w-full rounded-md border border-line-2 px-2 text-sm focus:outline-none focus:ring-2 focus:ring-neon/70" /></div>}
-          <div className="flex items-center justify-between border-b border-line px-3 py-1.5 text-xs">
+        <div className={cx('absolute z-40 w-full min-w-[220px] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-lg border border-line bg-card shadow-xl', end ? 'right-0' : 'left-0', up ? 'bottom-full mb-1' : 'top-full mt-1')} role="listbox" aria-multiselectable="true">
+          {(searchable ?? options.length > 8) && <div className="border-b border-line p-2"><input autoFocus={!matchMedia('(pointer: coarse)').matches} value={q} onChange={e => setQ(e.target.value)} placeholder="Search" className="h-8 w-full rounded-md border border-line-2 px-2 text-sm focus:outline-none focus:ring-2 focus:ring-neon/70" /></div>}
+          <div className="flex items-center justify-between border-b border-line px-3 py-1 text-[13px]">
             <button type="button" className="font-semibold text-royal hover:underline" onClick={() => onChange(shown.map(o => o.value))}>Select {q ? 'shown' : 'all'}</button>
-            <button type="button" className="text-muted hover:text-text" onClick={() => onChange([])}>{allLabel ?? 'Clear'}</button>
+            <button type="button" className="text-right text-muted hover:text-text" onClick={() => onChange([])}>{allLabel ?? 'Clear'}</button>
           </div>
-          <div className="scroll-thin max-h-64 overflow-y-auto py-1">
+          <div className="scroll-thin max-h-64 overflow-y-auto overscroll-contain py-1">
             {shown.map(o => {
               const head = o.group && o.group !== lastGroup ? o.group : null
               lastGroup = o.group
               return (
                 <div key={o.value}>
                   {head && <div className="px-3 pb-0.5 pt-2 text-[11px] font-semibold uppercase tracking-wide text-faint">{head}</div>}
-                  <label className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-sm hover:bg-paper">
+                  <label className="tap-row flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-sm hover:bg-paper">
                     <input type="checkbox" className="h-4 w-4 accent-royal" checked={sel.has(o.value)} onChange={() => toggle(o.value)} />
                     <span className="truncate">{o.label}</span>
                   </label>

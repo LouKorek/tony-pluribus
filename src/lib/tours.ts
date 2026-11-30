@@ -101,7 +101,7 @@ export const STAFF_TOURS: TourMap = {
     { title: 'Review', body: 'One place for everything that does not add up: a squad player with no scouting record, a document that states another date of birth, a contract about to end, a name nobody can place. The system looks every hour.' },
     { target: 'review-stats', title: 'What waits', body: 'How many items wait for a decision, how many are urgent, and how far the reading of the players\' documents is.' },
     { target: 'review-filters', title: 'To decide and decided', body: 'Filter by area, search a name, or look at what was already decided and reopen it.' },
-    { target: 'review-groups', title: 'Each item explains itself', body: 'What was found, why it matters and what the system suggests. Decide with one click. A decision is remembered: the item comes back only if its facts change.' },
+    { target: 'review-groups', title: 'Each item explains itself', body: 'What was found, why it matters and what the system suggests. Decide with one click. A decision is remembered: the item comes back only if its facts change. A group opens when you press its title, and a long group shows a few items at a time with "Show more" under them.' },
     { target: 'page-actions', title: 'Look again', body: 'Runs the check now instead of waiting for the next hour.' },
   ],
   'national-team': [
@@ -122,7 +122,7 @@ export const STAFF_TOURS: TourMap = {
     { target: 'tests-table', title: 'Results by date', body: 'One column per test date. Type a value and leave the cell to save it. The last column shows the change since the first test.' },
   ],
   training: [
-    { target: 'plans', title: 'Session plans', body: 'Every training session by month, with its microcycle and the plan from the Talent folder.' },
+    { target: 'plans', title: 'Session plans', body: 'Every training session by month, with its microcycle and the plan from the Talent folder. Press the name of a month to close or open it; on a phone the newest month is the one that starts open.' },
   ],
   matches: [
     { target: 'match-record', title: 'Record', body: 'Played, won, drawn, lost and goals, for the competitions you pick.' },
@@ -160,7 +160,7 @@ export const STAFF_TOURS: TourMap = {
   assistant: [
     { title: 'An analyst at your side', body: 'The assistant knows the programme\'s data and this application. It reads only what you may see and never changes anything.' },
     { target: 'suggestions', title: 'Four kinds of help', body: 'Keep ahead (what needs attention, contradictions, contracts), reports you download as Excel or PDF, questions about why a number is what it is, and how to do something in Tony Next. Click one to try, or write your own in any language.' },
-    { target: 'ask', title: 'Ask', body: 'Write a question, ask for a report ("as a table"), or ask how to do something. Enter sends, Shift+Enter starts a new line. While it works you see each step it takes.' },
+    { target: 'ask', title: 'Ask', body: 'Write a question, ask for a report ("as a table"), or ask how to do something. On a computer Enter sends and Shift+Enter starts a new line; on a phone Enter starts a new line and the button sends. While it works you see each step it takes.' },
     { target: 'chat', title: 'The answer', body: 'A short answer first, then key figures, tables you can sort and download, charts, and links: a player\'s name opens his card, a screen name takes you there. Buttons under the answer offer the next questions. Copy takes an answer, a table or a chart elsewhere: the text is ready for WhatsApp, a table pastes as a table into a document or a mail, a chart is copied as a picture.' },
     { target: 'page-actions', title: 'Your conversations', body: 'Conversations are kept for you only. Reopen one to go on where you stopped, or start a new one.' },
     { target: 'ai-use', title: 'What the AI costs', body: 'For the owner and the admins: what the assistant and the reading of documents cost since the month began, what is left of the amount you set, and where the month is heading. You hear at 80% and when the amount is passed.' },

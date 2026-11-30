@@ -51,7 +51,7 @@ export default function StaffReportsPage() {
         {!searching && (
           <div data-tour="week" className="flex items-center gap-2">
             <Button size="sm" onClick={() => setWeek(addDays(week, -7))} aria-label="Previous week"><ChevronLeft size={15} /></Button>
-            <div className="min-w-[220px] text-center font-semibold">{new Date(week + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – {new Date(addDays(week, 6) + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</div>
+            <div className="min-w-0 flex-1 text-center font-semibold sm:min-w-[220px] sm:flex-none">{new Date(week + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – {new Date(addDays(week, 6) + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</div>
             <Button size="sm" onClick={() => setWeek(addDays(week, 7))} aria-label="Next week"><ChevronRight size={15} /></Button>
             <Button size="sm" variant="ghost" onClick={() => setWeek(monday(new Date()))}>This week</Button>
           </div>

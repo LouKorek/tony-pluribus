@@ -72,10 +72,10 @@ function PlayersPanel({ onEdit }: { onEdit: (p: SquadPlayer) => void }) {
                 <Avatar player={p} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5"><span className="truncate font-semibold">{name(p)}</span>{p.shirt_no != null && <span className="rounded bg-paper px-1 text-[11px] font-bold text-muted">#{p.shirt_no}</span>}{p.pending && <PendingDot />}</span>
-                  <span className="flex items-center gap-1.5 text-sm text-muted">
-                    {p.birth_year}
+                  <span className="block truncate text-sm text-muted">
+                    {p.birth_year}{' '}
                     {g ? <span className="font-semibold text-text">· {g}</span> : groups.length > 0 && <span className="text-warn">· {t('outsideAge')}</span>}
-                    {p.positions && <span className="truncate">· {p.positions}</span>}
+                    {p.positions && <span> · {p.positions}</span>}
                   </span>
                 </span>
                 {p.squad_status !== 'active' ? <Badge tone="neutral">{p.squad_status === 'left' ? t('statusLeft') : t('statusUnavailable')}</Badge> : <JourneyBadge item={lastItem(p)} />}
@@ -397,7 +397,7 @@ function TrainingPanel({ onEdit }: { onEdit: (s: Session) => void }) {
   const active = squad.filter(p => p.active ?? p.squad_status === 'active').length
   const [del, setDel] = useState<string | null>(null)
   async function remove(id: string) { await supabase.rpc('coach_delete_session', { p_id: id }); setDel(null); await reload() }
-  const topicLabel = (s: Session) => (s.focus?.length ? s.focus.map(f => t(FOCUS_T[f])).join(' · ') : s.topic ?? '')
+  const topicLabel = (s: Session) => (s.focus?.length ? s.focus.map(f => (FOCUS_T[f] ? t(FOCUS_T[f]) : f)).join(' · ') : s.topic ?? '')
   if (sessions.length === 0) return <Card><Empty icon={<CalendarCheck size={20} />} title={t('noSessions')}>{t('noSessionsHint')}</Empty></Card>
   return (
     <Card className="divide-y divide-line" data-tour="sessions">
@@ -499,7 +499,7 @@ function MatchesPanel({ onEdit }: { onEdit: (m: Match) => void }) {
           <div key={m.id} className="flex items-center gap-3 px-4 py-3">
             <div className="w-12 shrink-0 text-center"><div className="font-display text-xl font-semibold leading-none">{new Date(m.played_on + 'T00:00:00').getDate()}</div><div className="text-[10px] font-semibold uppercase text-muted">{F.month(m.played_on)}</div></div>
             <button className="min-w-0 flex-1 text-left" onClick={() => !preview && onEdit(m)} disabled={preview}>
-              <div className="flex items-center gap-1.5"><span className="truncate font-semibold">{m.opponent || t(KIND_T[m.kind])}</span><Badge tone={m.kind === 'internal' ? 'neutral' : m.kind === 'friendly' ? 'info' : 'neon'}>{t(KIND_T[m.kind])}</Badge>{m.pending && <PendingDot />}</div>
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5"><span className="min-w-0 break-words font-semibold">{m.opponent || t(KIND_T[m.kind])}</span><Badge tone={m.kind === 'internal' ? 'neutral' : m.kind === 'friendly' ? 'info' : 'neon'}>{t(KIND_T[m.kind])}</Badge>{m.pending && <PendingDot />}</div>
               <div className="truncate text-sm text-muted">{[m.age_group, m.venue ? t(m.venue === 'home' ? 'vHome' : m.venue === 'away' ? 'vAway' : 'vNeutral') : null, `${m.players.length} ${t('players').toLowerCase()}`, scorers.length ? scorers.join(', ') : null].filter(Boolean).join(' · ')}</div>
             </button>
             <span className={cx('shrink-0 rounded-md px-2 py-1 font-display text-base font-semibold tabular-nums', tone(m))}>{m.goals_for ?? '–'}:{m.goals_against ?? '–'}</span>

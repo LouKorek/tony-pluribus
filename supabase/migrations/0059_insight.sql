@@ -9,6 +9,11 @@
 --    what it really is, and reads four documents a minute.
 -- Safe to run twice.
 
+-- 0070 was written and applied before this file and created this table. On a database built from nothing the
+-- files run in the order of their numbers, so the table is made here too.
+create table if not exists public.notification_once (key text primary key, sent_at timestamptz not null default now());
+alter table public.notification_once enable row level security;
+
 create or replace function pg_temp.patch_fn(p_fn regprocedure, p_old text, p_new text) returns void language plpgsql as $$
 declare src text := pg_get_functiondef(p_fn);
 begin

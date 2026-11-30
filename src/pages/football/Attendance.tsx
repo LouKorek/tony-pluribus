@@ -4,7 +4,7 @@ import { supabase, errMsg } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { ATT_CLASS, TeamBar, codeKey, pname, useAttendanceCodes, useRoster, useTeamSeason, useTeams, type Mark, type TeamDay } from '../../lib/teams'
 import { thisMonth, today as todayInRwanda } from '../../lib/day'
-import { Alert, Button, Card, Empty, Field, Input, Modal, PageHeader, Select, Spinner, cx } from '../../components/ui'
+import { Alert, Button, Card, Empty, Field, Input, Modal, PageHeader, Select, Spinner, cx, scrollX } from '../../components/ui'
 import { useLatest } from '../../lib/latest'
 import { EditedMark, RemovedLine, useManualEdits, type EditValue } from '../../lib/edits'
 
@@ -114,10 +114,10 @@ export default function AttendancePage() {
         {err && <div className="mb-3"><Alert>{err}</Alert></div>}
         <Card data-tour="att-grid" className="overflow-hidden">
           {!days || !roster ? <Spinner /> : days.length === 0 ? <Empty icon={<ClipboardCheck size={20} />} title="No sessions this month">{canEdit ? 'Add a training day, a match or a meeting.' : ''}</Empty> : (
-            <div className="scroll-thin overflow-x-auto">
+            <div ref={scrollX} data-pin="" className="scroll-thin scroll-x">
               <table className="text-xs">
                 <thead><tr className="border-b border-line bg-paper/70">
-                  <th className="sticky left-0 z-10 min-w-[210px] bg-paper px-3 py-2 text-left font-semibold text-muted">
+                  <th className="sticky left-0 z-10 min-w-[150px] bg-paper sm:min-w-[210px] px-3 py-2 text-left font-semibold text-muted">
                     {canEdit && <input type="checkbox" className="mr-2 h-3.5 w-3.5 align-middle accent-royal" checked={rows.size === players.length && players.length > 0} onChange={e => setRows(e.target.checked ? new Set(players.map(p => p.player_id)) : new Set())} aria-label="Tick all players" />}
                     Player
                   </th>
@@ -138,7 +138,7 @@ export default function AttendancePage() {
                 <tbody>{players.map(r => {
                   const t = totals(r.player_id)
                   return (
-                    <tr key={r.player_id} className={cx('border-b border-line last:border-0', rows.has(r.player_id) && 'bg-neon-soft')}>
+                    <tr key={r.player_id} className={cx('border-b border-line last:border-0', rows.has(r.player_id) && 'bg-neon-soft [--row-tint:var(--color-neon-soft)]')}>
                       <td className="sticky left-0 z-10 whitespace-nowrap bg-card px-3 py-1.5 font-semibold">
                         {canEdit && <input type="checkbox" className="mr-2 h-3.5 w-3.5 align-middle accent-royal" checked={rows.has(r.player_id)} onChange={e => setRows(s => { const n = new Set(s); if (e.target.checked) n.add(r.player_id); else n.delete(r.player_id); return n })} />}
                         {pname(r.player)} <span className="font-normal text-faint">{r.position ?? ''}</span>

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Badge, Card, cx } from '../../components/ui'
+import { Badge, Card, cx, scrollX } from '../../components/ui'
 import { DECISION_T, STAGE_T, STATUS_T, useT } from './i18n'
 import { useCoach, type JourneyItem, type SquadPlayer } from './data'
 
@@ -51,9 +51,9 @@ export function MiniStat({ label, value, sub, accent, onClick }: { label: string
 /** Sub-tabs inside a screen (Players · Training · Academy). */
 export function SubTabs<T extends string>({ value, onChange, items, id }: { value: T; onChange: (v: T) => void; items: [T, string, number?][]; id?: string }) {
   return (
-    <div data-tour={id} className="mb-4 flex gap-1 rounded-lg bg-black/5 p-1">
+    <div ref={scrollX} data-tour={id} className="scroll-x mb-4 flex gap-1 rounded-lg bg-black/5 p-1 [scrollbar-width:none]">
       {items.map(([k, l, n]) => (
-        <button key={k} onClick={() => onChange(k)} className={cx('flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-semibold transition-colors', value === k ? 'bg-card text-text shadow-sm' : 'text-muted hover:text-text')}>
+        <button key={k} onClick={() => onChange(k)} className={cx('flex flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm font-semibold transition-colors', value === k ? 'bg-card text-text shadow-sm' : 'text-muted hover:text-text')}>
           {l}{n != null && n > 0 && <span className={cx('rounded-full px-1.5 text-[11px]', value === k ? 'bg-neon text-ink' : 'bg-black/8 text-muted')}>{n}</span>}
         </button>
       ))}
