@@ -9,9 +9,10 @@ import { encodeBase64 } from 'jsr:@std/encoding@1/base64'
 const HTTP = { ok: 200, unauthorized: 401, forbidden: 403, notAllowed: 405, failed: 500, notConfigured: 503 } as const
 const DOCS_PER_CALL = 2          // when the caller does not say; the database asks for four
 const MOST_DOCS_PER_CALL = 5     // one call stays well inside the function's time limit
-const ANSWER_TOKENS = 600        // the JSON reply is short
+const ANSWER_TOKENS = 1500       // the JSON reply is short; room is left for a long summary
 const DOCX_CHARS = 20000         // a contract in Word: the first pages hold the parties and the dates
 const ERROR_CHARS = 200
+const SAID_CHARS = 120           // enough of a reply without JSON to see what went wrong
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-cron-token',
@@ -102,7 +103,10 @@ async function readOne(db: Db, d: Pending, tok: string, driveId: string, key: st
     const out = await ai.json()
     const text = (out.content as { type: string; text?: string }[]).filter(b => b.type === 'text').map(b => b.text).join('')
     const found = JSON_OBJECT.exec(text)
-    if (!found) throw new Error('The reading gave no result')
+    if (!found) {
+      const blocks = (out.content as { type: string }[]).map(b => b.type).join(',')
+      throw new Error(`The reading gave no result (stopped: ${out.stop_reason}; blocks: ${blocks || 'none'}; said: ${text.slice(0, SAID_CHARS)})`)
+    }
     const facts = JSON.parse(found[0])
     await db.rpc('doc_reader_save', { p_document: d.document_id, p: { ...facts, status: facts.readable === false ? 'unreadable' : 'read', model: MODEL } })
     return true
