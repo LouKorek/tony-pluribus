@@ -5,6 +5,7 @@
 // The document goes to the Anthropic API for reading and is not stored anywhere outside SharePoint.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { encodeBase64 } from 'jsr:@std/encoding@1/base64'
+import { refusal, type Refusal } from '../_shared/ai.ts'
 
 const HTTP = { ok: 200, unauthorized: 401, forbidden: 403, notAllowed: 405, failed: 500, notConfigured: 503 } as const
 const DOCS_PER_CALL = 2          // when the caller does not say; the database asks for four
@@ -85,6 +86,9 @@ async function whoCalls(req: Request, db: Db): Promise<Response | null> {
   return ['owner', 'admin'].includes(role) ? null : json({ error: 'Only an admin can start the reading' }, HTTP.forbidden)
 }
 
+/** the AI service refused for a reason that is not the document's: the document is left unread, to be read later */
+class Paused extends Error { constructor(readonly why: Refusal) { super(why.message) } }
+
 async function readOne(db: Db, d: Pending, tok: string, driveId: string, key: string): Promise<boolean> {
   try {
     const r = await fetch(`${GRAPH}/drives/${driveId}/items/${d.item_id}/content`, { headers: { authorization: `Bearer ${tok}` } })
@@ -99,7 +103,11 @@ async function readOne(db: Db, d: Pending, tok: string, driveId: string, key: st
       headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
       body: JSON.stringify({ model: MODEL, max_tokens: ANSWER_TOKENS, system: SYSTEM, messages: [{ role: 'user', content: [file, ask] }] }),
     })
-    if (!ai.ok) throw new Error(`The AI service answered ${ai.status}: ${(await ai.text()).slice(0, ERROR_CHARS)}`)
+    if (!ai.ok) {
+      const said = (await ai.text()).slice(0, ERROR_CHARS)
+      const why = refusal(ai.status, said)
+      throw why ? new Paused(why) : new Error(`The AI service answered ${ai.status}: ${said}`)
+    }
     const out = await ai.json()
     const text = (out.content as { type: string; text?: string }[]).filter(b => b.type === 'text').map(b => b.text).join('')
     const found = JSON_OBJECT.exec(text)
@@ -111,6 +119,7 @@ async function readOne(db: Db, d: Pending, tok: string, driveId: string, key: st
     await db.rpc('doc_reader_save', { p_document: d.document_id, p: { ...facts, status: facts.readable === false ? 'unreadable' : 'read', model: MODEL } })
     return true
   } catch (e) {
+    if (e instanceof Paused) throw e
     await db.rpc('doc_reader_save', { p_document: d.document_id, p: { status: 'error', error: e instanceof Error ? e.message : String(e), model: MODEL } })
     return false
   }
@@ -141,6 +150,11 @@ Deno.serve(async req => {
     const { data: left } = await db.rpc('doc_reader_pending', { p_limit: 1 })
     return json({ read, left: (left as unknown[] | null)?.length ?? 0 })
   } catch (e) {
+    if (e instanceof Paused) {
+      // nothing is marked as failed; the owner hears once a day when only he can lift it
+      if (e.why.reason !== 'busy') await db.rpc('ai_service_refused', { p_reason: e.why.reason })
+      return json({ paused: e.why.reason })
+    }
     return json({ error: e instanceof Error ? e.message : String(e) }, HTTP.failed)
   }
 })

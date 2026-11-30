@@ -1,21 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowDown, ArrowUp, Bot, Check, Copy, FileSpreadsheet, History, Plus, Printer, Send, Sparkles, Square, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bot, Check, Copy, FileSpreadsheet, History, Plus, Printer, Send, Share2, Sparkles, Square, Trash2 } from 'lucide-react'
 import { supabase, SUPABASE_KEY, SUPABASE_URL } from '../../lib/supabase'
 import { useAuth, isAdmin } from '../../lib/auth'
-import { Alert, Button, Card, PageHeader, cx } from '../../components/ui'
+import { Alert, Button, Card, PageHeader, Stat, cx } from '../../components/ui'
 import { PlayerDrawer } from '../scouting/Players'
 import { downloadExcel, openPrint, type ExportBrand } from '../insights/export'
-import type { Cell, ReportData } from '../insights/reports'
+import type { ReportData } from '../insights/reports'
+import { HEADING, INLINE, LINK, LIST_ITEM, answerChat, answerHtml, blockChat, blockHtml, canSharePicture, chartPicture, copyBoth, copyPicture, fmt, pictureBlob, sharePicture, type Block, type ChartBlock, type FiguresBlock, type TableBlock } from './assistantCopy'
 
-type Row = Record<string, Cell>
-interface TableBlock { type: 'table'; id: string; title: string; note: string | null; columns: { key: string; label: string; align?: 'left' | 'right' }[]; rows: Row[]; more: boolean; cut?: number }
-interface ChartBlock { type: 'chart'; id: string; title: string; note: string | null; kind: 'bar' | 'line'; labels: string[]; series: { label: string; values: number[] }[] }
-type Block = TableBlock | ChartBlock
 interface Usage { queries: number; seconds: number; model: string }
 interface Msg { role: 'user' | 'assistant'; content: string; blocks?: Block[]; followups?: string[]; usage?: Usage }
 interface Thread { id: string; title: string; updated_at: string }
-interface Sent { status?: string; table?: Omit<TableBlock, 'type'>; chart?: Omit<ChartBlock, 'type'>; answer?: string; followups?: string[]; error?: string; usage?: Usage }
+interface Sent { status?: string; table?: Omit<TableBlock, 'type'>; chart?: Omit<ChartBlock, 'type'>; figures?: Omit<FiguresBlock, 'type'>; answer?: string; followups?: string[]; error?: string; usage?: Usage }
 
 const STARTERS: { group: string; items: string[] }[] = [
   { group: 'Keep me ahead', items: ['Brief me: what needs my attention this week, in order of importance?', 'Find contradictions and gaps in the squad players\' profiles.', 'Which contracts and agreements end in the next six months?'] },
@@ -28,18 +25,13 @@ const ROWS_KEPT = 300        // rows of a table kept with the conversation; the 
 const TITLE_CHARS = 70
 const SERIES_COLORS = ['var(--color-ink, #000)', 'var(--color-royal, #004179)', 'var(--color-good, #006144)', 'var(--color-warn, #b45309)']
 const CHART = { width: 640, height: 240, left: 44, bottom: 46, top: 12, right: 8, ticks: 4, labelChars: 12, barGap: 0.25 }
-const fmt = (v: Cell) => (typeof v === 'number' ? v.toLocaleString('en-GB', { maximumFractionDigits: 2 }) : v ?? '')
+const RANK = { row: 26, label: 190, value: 64, pad: 8, bar: 16, labelChars: 28 }  // a ranking: one horizontal bar a row, its full label beside it
+const COPIED_MS = 1800
 
 /** What the server needs of an earlier answer: its words, and which tables it showed. */
-const forServer = (m: Msg) => ({ role: m.role, content: m.content + (m.blocks?.length ? '\n' + m.blocks.map(b => `[shown to the person: ${b.type} "${b.title}"${b.type === 'table' ? `, ${b.rows.length + (b.cut ?? 0)} rows, columns: ${b.columns.map(c => c.label).join(', ')}` : ''}]`).join('\n') : '') })
+const forServer = (m: Msg) => ({ role: m.role, content: m.content + (m.blocks?.length ? '\n' + m.blocks.map(b => `[shown to the person: ${b.type} "${b.title ?? ''}"${b.type === 'table' ? `, ${b.rows.length + (b.cut ?? 0)} rows, columns: ${b.columns.map(c => c.label).join(', ')}` : ''}]`).join('\n') : '') })
 
 // ───────── text ─────────
-// **bold**, `code`, [label](target): a target is a route (/squads), a player card (player:<id>) or a web address
-const INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g
-const LINK = /^\[([^\]]+)\]\(([^)\s]+)\)$/        // "[Squads](/squads)" → label, target
-const LIST_ITEM = /^\s*([-*•]|\d+[.)])\s+/          // "- item", "2. item"
-const HEADING = /^#{1,4}\s+/                        // "### Title"
-
 function Rich({ text, onPlayer }: { text: string; onPlayer: (id: string) => void }) {
   const inline = (s: string): ReactNode[] => s.split(INLINE).map((p, i) => {
     if (p.startsWith('**')) return <b key={i}>{p.slice(2, -2)}</b>
@@ -62,6 +54,18 @@ function Rich({ text, onPlayer }: { text: string; onPlayer: (id: string) => void
     if (HEADING.test(lines[0])) return <div key={i} className="my-1.5"><div className="mt-2 font-display text-base font-semibold">{inline(lines[0].replace(HEADING, ''))}</div>{lines.length > 1 && <p className="whitespace-pre-line">{inline(lines.slice(1).join('\n'))}</p>}</div>
     return <p key={i} className="my-1.5 whitespace-pre-line">{inline(lines.join('\n'))}</p>
   })}</>
+}
+
+// ───────── taking an answer elsewhere ─────────
+/** Copies, and says so for a moment. `run` may answer with other words to show, as "Saved as a file". */
+function CopyButton({ label = 'Copy', run, small }: { label?: string; run: () => Promise<string | void>; small?: boolean }) {
+  const [said, setSaid] = useState<string | null>(null)
+  const go = async () => {
+    try { setSaid((await run()) ?? 'Copied') } catch { setSaid('Could not copy') }
+    setTimeout(() => setSaid(null), COPIED_MS)
+  }
+  const inside = <>{said && said !== 'Could not copy' ? <Check size={small ? 12 : 14} /> : <Copy size={small ? 12 : 14} />} {said ?? label}</>
+  return small ? <button onClick={go} className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs font-semibold text-muted hover:bg-black/5 hover:text-text">{inside}</button> : <Button size="sm" onClick={go}>{inside}</Button>
 }
 
 // ───────── a table the person can sort and take away ─────────
@@ -93,6 +97,7 @@ function TableView({ block, brand, onPlayer }: { block: TableBlock; brand: Expor
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-paper/70 px-3 py-2">
         <div className="min-w-0 flex-1"><div className="truncate font-display text-base font-semibold" dir="auto">{block.title}</div>
           <div className="text-xs text-muted" dir="auto">{(block.rows.length + (block.cut ?? 0)).toLocaleString()} rows{block.more ? ' (there are more: narrow the question)' : ''}{block.note ? ` · ${block.note}` : ''}</div></div>
+        <CopyButton run={() => copyBoth(blockChat(block, rows), blockHtml(block, rows))} />
         <Button size="sm" loading={busy} onClick={excel}><FileSpreadsheet size={14} /> Excel</Button>
         <Button size="sm" onClick={pdf}><Printer size={14} /> PDF</Button>
       </div>
@@ -119,33 +124,70 @@ function TableView({ block, brand, onPlayer }: { block: TableBlock; brand: Expor
 
 // ───────── a small chart ─────────
 function ChartView({ block }: { block: ChartBlock }) {
-  const { width, height, left, bottom, top, right, ticks } = CHART
+  const drawing = useRef<SVGSVGElement>(null)
+  const { width, left, bottom, top, right, ticks } = CHART
+  const rank = block.kind === 'rank'
+  const n = block.labels.length
+  const height = rank ? RANK.pad * 2 + n * RANK.row : CHART.height
   const w = width - left - right, h = height - top - bottom
   const max = Math.max(1, ...block.series.flatMap(s => s.values))
-  const n = block.labels.length
   const step = w / Math.max(1, n)
   const y = (v: number) => top + h - (v / max) * h
   const every = Math.ceil(n / 16)
+  const picture = () => { if (!drawing.current) throw new Error('No chart'); return pictureBlob(chartPicture(drawing.current, block, SERIES_COLORS)) }
   return (
     <div className="my-3 rounded-xl border border-line bg-card p-3" dir="ltr">
-      <div className="font-display text-base font-semibold" dir="auto">{block.title}</div>
-      {block.note && <div className="text-xs text-muted" dir="auto">{block.note}</div>}
-      <svg viewBox={`0 0 ${width} ${height}`} className="mt-2 w-full" role="img" aria-label={block.title}>
-        {Array.from({ length: ticks + 1 }, (_, i) => (max / ticks) * i).map(t => (
-          <g key={t}><line x1={left} x2={width - right} y1={y(t)} y2={y(t)} stroke="currentColor" opacity={0.08} />
-            <text x={left - 6} y={y(t) + 3} textAnchor="end" fontSize={10} fill="currentColor" opacity={0.55}>{Math.round(t).toLocaleString()}</text></g>))}
-        {block.kind === 'bar' ? block.series.map((s, si) => s.values.map((v, i) => {
-          const bw = (step * (1 - CHART.barGap)) / block.series.length
-          return <rect key={`${si}-${i}`} x={left + i * step + (step * CHART.barGap) / 2 + si * bw} y={y(v)} width={Math.max(1, bw - 1)} height={top + h - y(v)} rx={2} fill={SERIES_COLORS[si % SERIES_COLORS.length]}><title>{`${block.labels[i]} · ${s.label}: ${v.toLocaleString()}`}</title></rect>
-        })) : block.series.map((s, si) => (
-          <g key={si}><polyline fill="none" stroke={SERIES_COLORS[si % SERIES_COLORS.length]} strokeWidth={2} points={s.values.map((v, i) => `${left + i * step + step / 2},${y(v)}`).join(' ')} />
-            {s.values.map((v, i) => <circle key={i} cx={left + i * step + step / 2} cy={y(v)} r={3} fill={SERIES_COLORS[si % SERIES_COLORS.length]}><title>{`${block.labels[i]} · ${s.label}: ${v.toLocaleString()}`}</title></circle>)}</g>))}
-        {block.labels.map((l, i) => i % every === 0 && (
-          <text key={i} x={left + i * step + step / 2} y={height - bottom + 14} textAnchor="end" fontSize={10} fill="currentColor" opacity={0.7} transform={`rotate(-30 ${left + i * step + step / 2} ${height - bottom + 14})`}>{l.length > CHART.labelChars ? l.slice(0, CHART.labelChars - 1) + '…' : l}</text>))}
+      <div className="flex flex-wrap items-start gap-2">
+        <div className="min-w-0 flex-1"><div className="font-display text-base font-semibold" dir="auto">{block.title}</div>
+          {block.note && <div className="text-xs text-muted" dir="auto">{block.note}</div>}</div>
+        <CopyButton label="Copy picture" run={async () => ((await copyPicture(picture, block.title)) ? undefined : 'Saved as a file')} />
+        {canSharePicture() && <Button size="sm" onClick={async () => sharePicture(await picture(), block.title)}><Share2 size={14} /> Share</Button>}
+      </div>
+      <svg ref={drawing} viewBox={`0 0 ${width} ${height}`} className="mt-2 w-full" role="img" aria-label={block.title}>
+        {rank ? block.labels.map((l, i) => {
+          const v = block.series[0]?.values[i] ?? 0
+          const bar = (v / max) * (width - RANK.label - RANK.value)
+          const at = RANK.pad + i * RANK.row
+          return (
+            <g key={i}>
+              <text x={RANK.label - 8} y={at + 17} textAnchor="end" fontSize={12} fill="currentColor">{l.length > RANK.labelChars ? l.slice(0, RANK.labelChars - 1) + '…' : l}</text>
+              <rect x={RANK.label} y={at + (RANK.row - RANK.bar) / 2} width={Math.max(2, bar)} height={RANK.bar} rx={3} fill={SERIES_COLORS[0]}><title>{`${l}: ${v.toLocaleString()}`}</title></rect>
+              <text x={RANK.label + Math.max(2, bar) + 6} y={at + 17} fontSize={12} fontWeight={600} fill="currentColor">{v.toLocaleString()}</text>
+            </g>
+          )
+        }) : <>
+          {Array.from({ length: ticks + 1 }, (_, i) => (max / ticks) * i).map(t => (
+            <g key={t}><line x1={left} x2={width - right} y1={y(t)} y2={y(t)} stroke="currentColor" opacity={0.08} />
+              <text x={left - 6} y={y(t) + 3} textAnchor="end" fontSize={10} fill="currentColor" opacity={0.55}>{Math.round(t).toLocaleString()}</text></g>))}
+          {block.kind === 'bar' ? block.series.map((s, si) => s.values.map((v, i) => {
+            const bw = (step * (1 - CHART.barGap)) / block.series.length
+            return <rect key={`${si}-${i}`} x={left + i * step + (step * CHART.barGap) / 2 + si * bw} y={y(v)} width={Math.max(1, bw - 1)} height={top + h - y(v)} rx={2} fill={SERIES_COLORS[si % SERIES_COLORS.length]}><title>{`${block.labels[i]} · ${s.label}: ${v.toLocaleString()}`}</title></rect>
+          })) : block.series.map((s, si) => (
+            <g key={si}><polyline fill="none" stroke={SERIES_COLORS[si % SERIES_COLORS.length]} strokeWidth={2} points={s.values.map((v, i) => `${left + i * step + step / 2},${y(v)}`).join(' ')} />
+              {s.values.map((v, i) => <circle key={i} cx={left + i * step + step / 2} cy={y(v)} r={3} fill={SERIES_COLORS[si % SERIES_COLORS.length]}><title>{`${block.labels[i]} · ${s.label}: ${v.toLocaleString()}`}</title></circle>)}</g>))}
+          {block.labels.map((l, i) => i % every === 0 && (
+            <text key={i} x={left + i * step + step / 2} y={height - bottom + 14} textAnchor="end" fontSize={10} fill="currentColor" opacity={0.7} transform={`rotate(-30 ${left + i * step + step / 2} ${height - bottom + 14})`}>{l.length > CHART.labelChars ? l.slice(0, CHART.labelChars - 1) + '…' : l}</text>))}
+        </>}
       </svg>
-      {block.series.length > 1 && <div className="mt-1 flex flex-wrap gap-3 text-xs text-muted">{block.series.map((s, si) => <span key={s.label} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: SERIES_COLORS[si % SERIES_COLORS.length] }} />{s.label}</span>)}</div>}
+      {block.series.length > 1 && !rank && <div className="mt-1 flex flex-wrap gap-3 text-xs text-muted">{block.series.map((s, si) => <span key={s.label} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: SERIES_COLORS[si % SERIES_COLORS.length] }} />{s.label}</span>)}</div>}
     </div>
   )
+}
+
+// ───────── the few figures that matter ─────────
+function FiguresView({ block }: { block: FiguresBlock }) {
+  return (
+    <div className="my-3">
+      <div className="mb-1.5 flex items-center gap-2"><div className="min-w-0 flex-1 font-display text-base font-semibold" dir="auto">{block.title}</div>
+        <CopyButton small run={() => copyBoth(blockChat(block), blockHtml(block))} /></div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" dir="auto">{block.items.map(i => <Stat key={i.label} label={i.label} value={i.value} sub={i.hint ?? undefined} />)}</div>
+    </div>
+  )
+}
+
+function BlockView({ block, brand, onPlayer }: { block: Block; brand: ExportBrand; onPlayer: (id: string) => void }) {
+  if (block.type === 'table') return <TableView block={block} brand={brand} onPlayer={onPlayer} />
+  return block.type === 'chart' ? <ChartView block={block} /> : <FiguresView block={block} />
 }
 
 export default function AssistantPage() {
@@ -161,7 +203,6 @@ export default function AssistantPage() {
   const [setup, setSetup] = useState(false)
   const [showThreads, setShowThreads] = useState(false)
   const [player, setPlayer] = useState<string | null>(null)
-  const [copied, setCopied] = useState<number | null>(null)
   const [usage, setUsage] = useState<{ questions: number; people: number; tokens_in: number; tokens_out: number } | null>(null)
   const abort = useRef<AbortController | null>(null)
   const end = useRef<HTMLDivElement>(null)
@@ -225,6 +266,7 @@ export default function AssistantPage() {
           if (e.status && e.status !== '…') setSteps(x => [...x, e.status!])
           if (e.table) { blocks.push({ type: 'table', ...e.table }); setLive([...blocks]) }
           if (e.chart) { blocks.push({ type: 'chart', ...e.chart }); setLive([...blocks]) }
+          if (e.figures) { blocks.push({ type: 'figures', ...e.figures }); setLive([...blocks]) }
           if (e.error) throw new Error(e.error)
           if (e.answer !== undefined) done = { role: 'assistant', content: e.answer, blocks: [...blocks], followups: e.followups ?? [], usage: e.usage }
         }
@@ -239,7 +281,6 @@ export default function AssistantPage() {
     setBusy(false); setSteps([]); setLive([])
   }
   const submit = (e: FormEvent) => { e.preventDefault(); ask(draft) }
-  const copy = (i: number, text: string) => { navigator.clipboard?.writeText(text); setCopied(i); setTimeout(() => setCopied(null), 1500) }
 
   return (
     <div className="flex h-[calc(100vh-9rem)] min-h-[560px] flex-col">
@@ -286,10 +327,10 @@ export default function AssistantPage() {
                 {m.role === 'user' ? <div className="max-w-[85%] rounded-2xl bg-ink px-4 py-2.5 text-sm text-white" dir="auto"><span className="whitespace-pre-line">{m.content}</span></div> : (
                   <div className="min-w-0 flex-1 text-sm">
                     {m.content && <div className="rounded-2xl bg-paper px-4 py-2.5" dir="auto"><Rich text={m.content} onPlayer={setPlayer} /></div>}
-                    {m.blocks?.map(b => (b.type === 'table' ? <TableView key={b.id} block={b} brand={brand} onPlayer={setPlayer} /> : <ChartView key={b.id} block={b} />))}
+                    {m.blocks?.map(b => <BlockView key={b.id} block={b} brand={brand} onPlayer={setPlayer} />)}
                     <div className="mt-1.5 flex flex-wrap items-center gap-2">
                       {i === msgs.length - 1 && !busy && m.followups?.map(f => <button key={f} onClick={() => ask(f)} dir="auto" className="rounded-full border border-line bg-card px-3 py-1 text-xs font-semibold hover:border-ink">{f}</button>)}
-                      {m.content && <button onClick={() => copy(i, m.content)} className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-faint hover:text-text" aria-label="Copy the answer">{copied === i ? <Check size={12} /> : <Copy size={12} />}</button>}
+                      {(m.content || m.blocks?.length) && <CopyButton small label={m.blocks?.length ? 'Copy all' : 'Copy'} run={() => copyBoth(answerChat(m.content, m.blocks ?? []), answerHtml(m.content, m.blocks ?? [], window.location.origin))} />}
                       {m.usage && <span className="text-[11px] text-faint">{m.usage.queries} {m.usage.queries === 1 ? 'query' : 'queries'} · {m.usage.seconds}s</span>}
                     </div>
                   </div>
@@ -303,7 +344,7 @@ export default function AssistantPage() {
                     {steps.slice(0, -1).map((s, i) => <div key={i} className="flex items-center gap-2 text-xs" dir="auto"><Check size={12} className="shrink-0 text-good" />{s}</div>)}
                     <div className="animate-pulse" dir="auto">{steps[steps.length - 1] ?? 'Thinking about the question'}…</div>
                   </div>
-                  {live.map(b => (b.type === 'table' ? <TableView key={b.id} block={b} brand={brand} onPlayer={setPlayer} /> : <ChartView key={b.id} block={b} />))}
+                  {live.map(b => <BlockView key={b.id} block={b} brand={brand} onPlayer={setPlayer} />)}
                 </div>
               </div>
             )}

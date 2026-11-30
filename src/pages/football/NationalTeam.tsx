@@ -26,10 +26,11 @@ interface SquadPlayer { id: string; first_name: string; last_name: string; birth
 const TEAMS = ['U15', 'U17', 'U20', 'U23', 'Senior']
 const STATUS_LABEL: Record<Status, string> = { called: 'Called up', joined: 'Joined', withdrawn: 'Withdrawn', standby: 'Standby' }
 const SOURCE_LABEL: Record<Source, [string, string]> = {
-  attendance: ['Presence sheets', 'Built from the NT days in the presence sheets. Edit it to add what it was for; it then stays as you wrote it.'],
+  attendance: ['Presence sheets', 'Built from the NT days in the presence sheets. Its dates and what he missed follow the sheets; the national team and what it was for are yours to complete.'],
   sheet: ['Workbook', 'A row of the workbook in the National Team folder. Change it there.'],
-  manual: ['Entered here', 'Entered or completed on this screen.'],
+  manual: ['Entered here', 'Entered on this screen, or its dates were changed here. The sheets only count what he missed.'],
 }
+const BY_AGE = 'by-age' // the choice that hands the age group back to the guess from the player's age
 const DAY_MS = 86_400_000
 const RECENT_DAYS = 3 // the sheets are filled a few days late: a call-up whose last NT day is this recent is still running
 const pname = (p: { first_name: string; last_name: string }) => (p.last_name && p.last_name !== '—' ? `${p.last_name.toUpperCase()} ${p.first_name}` : p.first_name)
@@ -81,8 +82,8 @@ export default function NationalTeamPage() {
   }, [live, appearances])
   const counts = (t: string) => (data?.callups ?? []).filter(c => t === 'all' || c.nt_team === t).length
 
-  const confirmTeam = async (c: Callup, t: string) => {
-    const { error } = await supabase.from('nt_callups').update({ nt_team: t, team_guessed: false }).eq('id', c.id)
+  const setCallupTeam = async (c: Callup, t: string) => {
+    const { error } = await supabase.from('nt_callups').update(t === BY_AGE ? { team_guessed: true } : { nt_team: t, team_guessed: false }).eq('id', c.id)
     if (error) setErr(errMsg(error)); else load()
   }
   const remove = async (table: 'nt_callups' | 'nt_appearances', id: string) => {
@@ -109,7 +110,7 @@ export default function NationalTeamPage() {
         {guessed.length > 0 && canEdit && (
           <div className="mb-4 rounded-xl border border-warn/40 bg-warn/5 px-4 py-3 text-sm" data-tour="nt-guess">
             <b>{guessed.length} call-up{guessed.length > 1 ? 's' : ''} with the age group taken from the player's age.</b> The presence sheets say NT and not which national team.
-            In the Call-ups tab, confirm the team with one click or pick another; a confirmed call-up is never changed by the sheets again.
+            In the Call-ups tab, confirm the team with one click or pick another. You can change it again at any time, and the dates keep following the sheets.
           </div>
         )}
 
@@ -164,12 +165,18 @@ export default function NationalTeamPage() {
                   <tr key={c.id} className={cx('border-b border-line last:border-0 hover:bg-paper/50', c.status === 'withdrawn' && 'opacity-60')}>
                     <td className="px-3 py-2"><button onClick={() => setOpen(c.player_id)} className="text-left font-semibold hover:text-royal">{pname(c)}</button><div className="text-xs text-muted">{c.tony_team ?? ''}</div></td>
                     <td className="px-3 py-2">
-                      {c.team_guessed && canEdit && c.source !== 'sheet' ? (
-                        <span className="inline-flex flex-wrap items-center gap-1" title="The sheets say NT, not which team. Confirm the one guessed from his age, or pick another.">
-                          <button onClick={() => c.nt_team && confirmTeam(c, c.nt_team)} className="inline-flex items-center gap-1 rounded-full border border-warn/60 bg-warn/10 px-2 py-0.5 text-xs font-semibold hover:bg-warn hover:text-white"><Check size={12} /> {c.nt_team ?? '?'} by age</button>
-                          <Select className="h-7 w-24 text-xs" value="" onChange={e => e.target.value && confirmTeam(c, e.target.value)} aria-label="Another national team"><option value="">other…</option>{TEAMS.filter(t => t !== c.nt_team).map(t => <option key={t}>{t}</option>)}</Select>
+                      {canEdit && c.source !== 'sheet' ? (c.team_guessed ? (
+                        <span className="inline-flex flex-wrap items-center gap-1" title="The sheets say NT, not which team. Confirm the one taken from his age, or pick another.">
+                          {c.nt_team && <button onClick={() => setCallupTeam(c, c.nt_team ?? '')} className="inline-flex items-center gap-1 rounded-full border border-warn/60 bg-warn/10 px-2 py-0.5 text-xs font-semibold hover:bg-warn hover:text-white"><Check size={12} /> {c.nt_team} by age</button>}
+                          <Select className="h-7 w-24 text-xs" value="" onChange={e => e.target.value && setCallupTeam(c, e.target.value)} aria-label="Another national team"><option value="">{c.nt_team ? 'other…' : 'which…'}</option>{TEAMS.filter(t => t !== c.nt_team).map(t => <option key={t}>{t}</option>)}</Select>
                         </span>
-                      ) : c.nt_team ? <Badge tone={c.team_guessed ? 'neutral' : 'dark'}>{c.team_guessed ? `${c.nt_team} · by age` : `Rwanda ${c.nt_team}`}</Badge> : <span className="text-faint">—</span>}
+                      ) : (
+                        <Select className="h-7 w-36 text-xs font-semibold" value={c.nt_team ?? ''} onChange={e => e.target.value && e.target.value !== c.nt_team && setCallupTeam(c, e.target.value)} aria-label="National team" title="Change the national team, or hand it back to the guess from his age">
+                          {!c.nt_team && <option value="">Not known</option>}
+                          {TEAMS.map(t => <option key={t} value={t}>Rwanda {t}</option>)}
+                          <option value={BY_AGE}>Not sure · by his age</option>
+                        </Select>
+                      )) : c.nt_team ? <Badge tone={c.team_guessed ? 'neutral' : 'dark'}>{c.team_guessed ? `${c.nt_team} · by age` : `Rwanda ${c.nt_team}`}</Badge> : <span className="text-faint">—</span>}
                     </td>
                     <td className="px-3 py-2">{c.event ?? <span className="text-faint">not recorded</span>}{c.link && <a href={c.link} target="_blank" rel="noreferrer" className="ml-2 text-xs font-semibold text-royal hover:underline">announcement</a>}{c.notes && <div className="text-xs text-muted">{c.notes}</div>}</td>
                     <td className="whitespace-nowrap px-3 py-2">{range(c)} <span className="text-xs text-muted">· {days(c)} day{days(c) > 1 ? 's' : ''}</span></td>
@@ -348,16 +355,21 @@ function useSquadPlayers() {
 function CallupModal({ row, onClose, onSaved }: { row: Partial<Callup>; onClose: () => void; onSaved: () => void }) {
   const { project } = useAuth()
   const players = useSquadPlayers()
-  const [f, setF] = useState({ player_id: row.player_id ?? '', nt_team: row.nt_team ?? '', event: row.event ?? '', starts_on: row.starts_on ?? '', ends_on: row.ends_on ?? '', status: row.status ?? 'called', link: row.link ?? '', notes: row.notes ?? '' })
+  const guessed = Boolean(row.id && row.team_guessed)
+  const [f, setF] = useState({ player_id: row.player_id ?? '', nt_team: guessed ? '' : row.nt_team ?? '', event: row.event ?? '', starts_on: row.starts_on ?? '', ends_on: row.ends_on ?? '', status: row.status ?? 'called', link: row.link ?? '', notes: row.notes ?? '' })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const set = (k: keyof typeof f, v: string) => setF(x => ({ ...x, [k]: v }))
   const ok = f.player_id && f.starts_on && (!f.ends_on || f.ends_on >= f.starts_on)
   async function save() {
     setBusy(true); setErr(null)
-    const body = { nt_team: f.nt_team || null, team_guessed: false, event: f.event.trim() || null, starts_on: f.starts_on, ends_on: f.ends_on || null, status: f.status, link: f.link.trim() || null, notes: f.notes.trim() || null }
-    const { error } = row.id ? await supabase.from('nt_callups').update(body).eq('id', row.id)
-      : await supabase.from('nt_callups').insert({ ...body, player_id: f.player_id, project_id: project?.id, source: 'manual' })
+    const said = { event: f.event.trim() || null, status: f.status, link: f.link.trim() || null, notes: f.notes.trim() || null }
+    const team = { nt_team: f.nt_team || null, team_guessed: false }
+    const dates = { starts_on: f.starts_on, ends_on: f.ends_on || null }
+    // an age group still taken from his age stays a guess until one is chosen, and dates left as they were stay with the sheets
+    const moved = dates.starts_on !== row.starts_on || dates.ends_on !== (row.ends_on ?? null)
+    const { error } = row.id ? await supabase.from('nt_callups').update({ ...said, ...(guessed && !f.nt_team ? {} : team), ...(moved ? dates : {}) }).eq('id', row.id)
+      : await supabase.from('nt_callups').insert({ ...said, ...team, ...dates, player_id: f.player_id, project_id: project?.id, source: 'manual' })
     setBusy(false)
     if (error) return setErr(errMsg(error))
     onSaved()
@@ -366,10 +378,10 @@ function CallupModal({ row, onClose, onSaved }: { row: Partial<Callup>; onClose:
     <Modal open title={row.id ? `Call-up · ${pname(row as Callup)}` : 'Add a call-up'} onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!ok} loading={busy} onClick={save}>Save</Button></>}>
       <div className="space-y-4">
         {err && <Alert>{err}</Alert>}
-        {row.source === 'attendance' && <Alert tone="info">This call-up was built from the NT days in the presence sheets. Once you save it, it stays as you wrote it and the sheets only update how many sessions he missed.</Alert>}
+        {row.source === 'attendance' && <Alert tone="info">This call-up was built from the NT days in the presence sheets. What you write here stays. Its dates keep following the sheets, unless you change them here: then they stay as you set them.</Alert>}
         {!row.id && <Field label="Player" required hint="Players who are or were in a Tony squad"><Select value={f.player_id} onChange={e => set('player_id', e.target.value)}><option value="">Choose…</option>{players.map(p => <option key={p.id} value={p.id}>{pname(p)}{p.birth_year ? ` · ${p.birth_year}` : ''}</option>)}</Select></Field>}
         <div className="grid grid-cols-2 gap-3">
-          <Field label="National team"><Select value={f.nt_team} onChange={e => set('nt_team', e.target.value)}><option value="">Not known</option>{TEAMS.map(t => <option key={t} value={t}>Rwanda {t}</option>)}</Select></Field>
+          <Field label="National team"><Select value={f.nt_team} onChange={e => set('nt_team', e.target.value)}><option value="">{guessed ? `Not sure (${row.nt_team ?? 'no age'} by his age)` : 'Not known'}</option>{TEAMS.map(t => <option key={t} value={t}>Rwanda {t}</option>)}</Select></Field>
           <Field label="Status"><Select value={f.status} onChange={e => set('status', e.target.value)}>{(Object.keys(STATUS_LABEL) as Status[]).map(s => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}</Select></Field>
         </div>
         <Field label="Called for" hint="The tournament, qualifier or camp"><Input value={f.event} onChange={e => set('event', e.target.value)} placeholder="CECAFA U17 qualifiers" /></Field>

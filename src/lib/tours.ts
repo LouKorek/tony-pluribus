@@ -107,7 +107,7 @@ export const STAFF_TOURS: TourMap = {
   'national-team': [
     { title: 'National team', body: 'Tony players called up to Rwanda\'s national teams. Nobody types the list: every NT day in the presence sheets becomes part of a call-up.' },
     { target: 'nt-stats', title: 'At a glance', body: 'How many players were called up, who is away now, and how many Tony sessions they missed. Those sessions are never counted against the player.' },
-    { target: 'nt-guess', title: 'Which national team', body: 'The sheets say NT and not which team, so the age group is first taken from the player\'s age. Confirm it with one click in the Call-ups tab.' },
+    { target: 'nt-guess', title: 'Which national team', body: 'The sheets say NT and not which team, so the age group is first taken from the player\'s age. Confirm it with one click in the Call-ups tab, or pick another. It can be changed again at any time.' },
     { target: 'nt-filters', title: 'Players, call-ups, appearances, folder', body: 'By player, call-up by call-up, his matches for Rwanda, and the synced National Team folder with its workbook.' },
     { target: 'nt-table', title: 'The list', body: 'Click a name for the full player card. Edit a call-up to write what it was for.' },
     { target: 'page-actions', title: 'Add by hand', body: 'Add a call-up the sheets do not show yet, or a match a player played for Rwanda.' },
