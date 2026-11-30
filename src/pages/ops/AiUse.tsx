@@ -38,7 +38,7 @@ export function AiUse() {
   return (
     <>
       <Button data-tour="ai-use" onClick={() => { load(); setOpen(true) }}>
-        <Gauge size={15} /> AI use{data && <span className="font-normal text-muted">{usd(data.used_usd)}{data.budget ? ` of ${usd(data.budget.monthly_usd, 0)}` : ''}</span>}
+        <Gauge size={15} /> AI use{data && <span className="font-normal text-muted">{share !== null ? `${Math.round(share * 100)}%` : usd(data.used_usd)}</span>}
         {share !== null && <span className="h-1.5 w-12 overflow-hidden rounded-full bg-black/10"><span className={cx('block h-full', tone(share))} style={{ width: `${Math.min(100, share * 100)}%` }} /></span>}
       </Button>
       {open && data && <Panel data={data} onClose={close} onSaved={load} />}
@@ -119,10 +119,10 @@ function Panel({ data, onClose, onSaved }: { data: Overview; onClose: () => void
         <div className="rounded-xl border border-line bg-paper/60 p-4">
           <div className="mb-3 text-sm font-semibold">The amount for a month</div>
           {err && <div className="mb-3"><Alert>{err}</Alert></div>}
-          <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-            <Field label="Amount, in US dollars" hint="What you are ready to spend on AI in a month. Empty: no amount."><Input type="number" min={0} step="any" inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} placeholder="200" /></Field>
+          <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-start">
+            <Field label="Amount, in US dollars" hint="For a month. Empty: no amount."><Input type="number" min={0} step="any" inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} placeholder="200" /></Field>
             <Field label="The count starts again on day" hint={`Of every month, ${FIRST_DAY} to ${LAST_DAY}`} error={valid ? null : `Between ${FIRST_DAY} and ${LAST_DAY}`}><Input type="number" min={FIRST_DAY} max={LAST_DAY} value={reset} onChange={e => setReset(e.target.value)} /></Field>
-            <Button variant="primary" loading={busy} disabled={!valid || !changed} onClick={save}>Save</Button>
+            <div className="sm:pt-[27px]"><Button variant="primary" loading={busy} disabled={!valid || !changed} onClick={save}>Save</Button></div>
           </div>
           <p className="mt-3 text-xs text-muted">You hear when 80% of the amount is used and when it is passed. Nothing is stopped.</p>
         </div>
