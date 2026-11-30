@@ -86,10 +86,17 @@ export function parsePresence(wb: XLSX.WorkBook, path: string): Parsed {
   const months: Record<string, unknown>[] = []
   const notes: string[] = []
   let n = 0
+  const legend = new Map<string, string>() // the sheet's own "code = meaning" rows
+  let appearances: Record<string, unknown>[] = []
   for (const name of wb.SheetNames) {
+    if (/total\s*match/i.test(name)) { appearances = parseTotalMatch(sheetRows(wb, name)); continue }
     if (/total/i.test(name)) continue
     const rows = sheetRows(wb, name)
     if (rows.length < 3) continue
+    for (const r of rows) {
+      const a = r[0], b = r[1]
+      if (typeof a === 'string' && a.trim() && a.trim().length <= 5 && typeof b === 'string' && b.trim() && !/^\d+$/.test(b.trim())) legend.set(a.trim().toUpperCase(), b.trim())
+    }
     // which month: the title cell in the first rows, else the sheet name
     let mi = monthIndex(name)
     let year: number | null = null
@@ -147,7 +154,33 @@ export function parsePresence(wb: XLSX.WorkBook, path: string): Parsed {
     n += out.reduce((a, r) => a + r.cells.length, 0)
     if (out.length) months.push({ month: `${y}-${pad(mi + 1)}`, days, rows: out })
   }
-  return { payload: { months }, rows: n, notes }
+  return { payload: { months, legend: [...legend].map(([code, label]) => ({ code, label })), appearances }, rows: n, notes }
+}
+
+/** TOTAL MATCH: one pair of columns per match (status, minutes) under the match's date; S starter, B bench, NS not selected, NT national team… */
+function parseTotalMatch(rows: Row[]): Record<string, unknown>[] {
+  const dateLike = (c: Cell) => c instanceof Date || (typeof c === 'string' && /^\s*\d{1,2}[./]\d{1,2}[./]\d{2,4}\s*$/.test(c))
+  let hdr = -1, best = 0
+  for (let i = 0; i < Math.min(rows.length, 4); i++) { const cnt = rows[i].filter(dateLike).length; if (cnt > best) { best = cnt; hdr = i } }
+  if (hdr < 0 || best < 1) return []
+  const out: Record<string, unknown>[] = []
+  rows[hdr].forEach((c, col) => {
+    if (!dateLike(c)) return
+    const date = toDate(c); if (!date) return
+    // a date typed as 05.10 that Excel kept as 10 May: the other reading is offered too, and the match that exists decides
+    const [y, m, d] = date.split('-').map(Number)
+    const alt = c instanceof Date && d <= 12 && m !== d ? iso(y, d - 1, m) : null
+    const list: { n: string; s: string; min: number | null }[] = []
+    for (const r of rows.slice(hdr + 1)) {
+      const nm = r[0]
+      if (typeof nm !== 'string' || !(isPlayerName(nm) || /\(\s*U\s*-?\s*\d\d\s*\)/i.test(nm))) continue
+      const st = str(r[col]).toUpperCase(), mn = num(r[col + 1])
+      if (!st && !(mn && mn > 0)) continue
+      list.push({ n: nm.trim(), s: st, min: mn == null ? null : Math.round(mn) })
+    }
+    if (list.length) out.push({ date, date_alt: alt, label: str(rows[hdr + 1]?.[col] ?? null).replace(/\s+/g, ' ') || null, rows: list })
+  })
+  return out
 }
 
 // ───────── Speed tests / Weight and height ─────────
@@ -298,6 +331,8 @@ export function parseMatchStats(wb: XLSX.WorkBook, path: string): Parsed {
       if (current < 0 || col === 0) return
       const s = str(sub[col]).toLowerCase()
       const k = /goal/.test(s) ? 'goals' : /assist/.test(s) ? 'assists' : /yellow|^yc/.test(s) ? 'yc' : /red|^rc/.test(s) ? 'rc' : null
+      // a match has one column of each kind: a second "Goals" with no header of its own is the totals block that follows the last match
+      if (k && cols.some(x => x.m === current && x.k === k)) { current = -1; return }
       if (k) cols.push({ m: current, col, k })
     })
     for (const r of rows.slice(hdr + 2)) {
