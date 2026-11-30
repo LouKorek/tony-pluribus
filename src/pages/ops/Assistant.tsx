@@ -166,7 +166,8 @@ export default function AssistantPage() {
   const abort = useRef<AbortController | null>(null)
   const end = useRef<HTMLDivElement>(null)
   const brand: ExportBrand = useMemo(() => ({ projectLine: project?.name ? `Tony Next · ${project.name}` : 'Tony Next' }), [project?.name])
-  useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [msgs, busy, steps.length, live.length])
+  // follow the conversation as it grows; the opening screen stays at its top
+  useEffect(() => { if (msgs.length || busy) end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [msgs, busy, steps.length, live.length])
 
   const loadThreads = useCallback(() => {
     supabase.from('assistant_threads').select('id, title, updated_at').order('updated_at', { ascending: false }).limit(30).then(({ data }) => setThreads((data as Thread[]) ?? []))
