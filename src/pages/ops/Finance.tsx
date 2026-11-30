@@ -1,13 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { FileText, Plus, Wallet } from 'lucide-react'
 import { supabase, errMsg } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useCurrency } from '../../lib/brand'
 import { useFileLinks } from '../../lib/teams'
+import { fetchAll } from '../../lib/paged'
+import { thisMonth, today } from '../../lib/day'
 import { Alert, Button, Card, DeleteButton, Empty, Field, Input, Modal, MultiSelect, PageHeader, SearchInput, Select, Spinner, Stat, cx, useDebounced } from '../../components/ui'
 
 interface Account { id: string; name: string; kind: string; currency: string; holder: string | null }
 interface Tx { id: string; account_id: string; day: string; amount_out: number; amount_in: number; description: string | null; type: string | null; subtype: string | null; payee: string | null; invoice_ref: string | null; file_id: string | null; balance: number | null }
+interface Totals { spent: number; received: number; entries: number; with_receipt: number; types: string[]; by_type: [string, number][] }
+const NO_TYPE = '—'
+const SHOW = 500
 const rwf = (n: number) => Math.round(n).toLocaleString('en-GB')
 const monthLabel = (m: string) => new Date(m + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
 
@@ -22,38 +27,52 @@ export default function FinancePage() {
   const [q, setQ] = useState('')
   const dq = useDebounced(q, 300)
   const [rows, setRows] = useState<Tx[] | null>(null)
+  const [totals, setTotals] = useState<Totals | null>(null)
+  const [limit, setLimit] = useState(SHOW)
+  const [err, setErr] = useState<string | null>(null)
   const [editing, setEditing] = useState<Tx | 'new' | null>(null)
   const canEdit = can('finance', 2)
-  const files = useFileLinks(rows?.slice(0, 400).map(r => r.file_id) ?? [])
+  const shown = (rows ?? []).slice(0, limit)
+  const files = useFileLinks(shown.map(r => r.file_id))
 
   useEffect(() => {
     supabase.from('finance_accounts').select('*').order('name').then(({ data }) => setAccounts((data as Account[]) ?? []))
-    supabase.from('finance_tx').select('day').order('day', { ascending: false }).limit(5000).then(({ data }) => {
-      const ms = [...new Set(((data as { day: string }[]) ?? []).map(d => d.day.slice(0, 7)))]
-      const now = new Date().toISOString().slice(0, 7)
-      setMonths(ms); setMonth(ms.find(m => m <= now) ?? ms[0] ?? now)
-    })
   }, [])
+  useEffect(() => {
+    supabase.rpc('finance_months', { p_accounts: acc.length ? acc : null }).then(({ data }) => {
+      const ms = ((data as { month: string }[]) ?? []).map(d => d.month)
+      const now = thisMonth()
+      setMonths(ms); setMonth(m => m && (m === 'all' || ms.includes(m)) ? m : ms.find(x => x <= now) ?? ms[0] ?? now)
+    })
+  }, [acc])
 
   const load = useCallback(async () => {
     if (!month) return
-    let query = supabase.from('finance_tx').select('*').order('day').order('created_at')
-    if (dq.trim().length >= 2) { const t = dq.trim().replace(/[%_,()]/g, ''); query = query.or(`description.ilike.%${t}%,payee.ilike.%${t}%,type.ilike.%${t}%`).limit(500) }
-    else if (month !== 'all') { const [y, m] = month.split('-').map(Number); const end = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`; query = query.gte('day', `${month}-01`).lt('day', `${end}-01`) }
-    if (acc.length) query = query.in('account_id', acc)
-    const { data } = await query
-    setRows((data as Tx[]) ?? [])
-  }, [month, acc, dq])
-  useEffect(() => { setRows(null); load() }, [load])
+    const term = dq.trim().length >= 2 ? dq.trim().replace(/[%_,()"]/g, '') : ''
+    const range = term || month === 'all' ? null : month
+    const real = types.filter(t => t !== NO_TYPE)
+    const typeFilter = [...(types.includes(NO_TYPE) ? ['type.is.null'] : []), ...(real.length ? [`type.in.(${real.map(t => `"${t}"`).join(',')})`] : [])].join(',')
+    try {
+      const [list, sum] = await Promise.all([
+        fetchAll<Tx>((from, to) => {
+          let query = supabase.from('finance_tx').select('*')
+          if (term) query = query.or(`description.ilike.%${term}%,payee.ilike.%${term}%,type.ilike.%${term}%`)
+          if (range) { const [y, m] = range.split('-').map(Number); const end = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`; query = query.gte('day', `${range}-01`).lt('day', `${end}-01`) }
+          if (acc.length) query = query.in('account_id', acc)
+          if (typeFilter) query = query.or(typeFilter)
+          return query.order('day').order('created_at').order('id').range(from, to)
+        }),
+        supabase.rpc('finance_totals', { p_accounts: acc.length ? acc : null, p_month: range, p_types: types.length ? types : null, p_q: term || null }),
+      ])
+      if (sum.error) throw new Error(sum.error.message)
+      setRows(list); setTotals(sum.data as Totals); setErr(null)
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); setRows([]) }
+  }, [month, acc, dq, types])
+  useEffect(() => { setRows(null); setLimit(SHOW); load() }, [load])
 
-  const shown = (rows ?? []).filter(r => !types.length || types.includes(r.type ?? '—'))
-  const totals = useMemo(() => ({ out: shown.reduce((s, r) => s + Number(r.amount_out), 0), inn: shown.reduce((s, r) => s + Number(r.amount_in), 0) }), [shown])
-  const byType = useMemo(() => {
-    const m = new Map<string, number>(); shown.forEach(r => { if (Number(r.amount_out) > 0) m.set(r.type ?? '—', (m.get(r.type ?? '—') ?? 0) + Number(r.amount_out)) })
-    return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10)
-  }, [shown])
-  const maxType = Math.max(1, ...byType.map(x => x[1]))
-  const allTypes = [...new Set((rows ?? []).map(r => r.type ?? '—'))].sort()
+  const byType = totals?.by_type ?? []
+  const maxType = Math.max(1, ...byType.map(x => Number(x[1])))
+  const allTypes = totals?.types ?? []
   const accName = (id: string) => accounts.find(a => a.id === id)?.name ?? ''
 
   return (
@@ -69,10 +88,10 @@ export default function FinancePage() {
         <SearchInput className="lg:ml-auto lg:w-64" value={q} onChange={setQ} placeholder="Search description or payee" />
       </div>
       <div data-tour="fin-totals" className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat accent label="Spent" value={rwf(totals.out)} sub={cur} />
-        <Stat label="Received" value={rwf(totals.inn)} sub={cur} />
-        <Stat label="Entries" value={shown.length} />
-        <Stat label="With receipt" value={shown.filter(r => r.file_id || r.invoice_ref).length} sub={`of ${shown.length}`} />
+        <Stat accent label="Spent" value={totals ? rwf(Number(totals.spent)) : '—'} sub={cur} />
+        <Stat label="Received" value={totals ? rwf(Number(totals.received)) : '—'} sub={cur} />
+        <Stat label="Entries" value={totals?.entries ?? '—'} />
+        <Stat label="With receipt" value={totals?.with_receipt ?? '—'} sub={totals ? `of ${totals.entries}` : undefined} />
       </div>
       {byType.length > 0 && (
         <Card className="mb-5 p-5">
@@ -80,8 +99,8 @@ export default function FinancePage() {
           <div className="space-y-1.5">{byType.map(([t, v]) => (
             <div key={t} className="grid grid-cols-[minmax(0,220px)_1fr_auto] items-center gap-3 text-sm">
               <span className="truncate text-muted" title={t}>{t.replace(/_/g, ' ')}</span>
-              <div className="h-4 rounded bg-black/5"><div className="h-4 rounded bg-ink" style={{ width: `${(v / maxType) * 100}%` }} /></div>
-              <span className="w-28 text-right font-semibold">{rwf(v)}</span>
+              <div className="h-4 rounded bg-black/5"><div className="h-4 rounded bg-ink" style={{ width: `${(Number(v) / maxType) * 100}%` }} /></div>
+              <span className="w-28 text-right font-semibold">{rwf(Number(v))}</span>
             </div>
           ))}</div>
         </Card>
@@ -108,6 +127,13 @@ export default function FinancePage() {
           </div>
         )}
       </Card>
+      {err && <div className="mt-3"><Alert>{err}</Alert></div>}
+      {rows && rows.length > shown.length && (
+        <div className="mt-3 flex items-center justify-between text-sm text-muted">
+          <span>{shown.length.toLocaleString('en-GB')} of {rows.length.toLocaleString('en-GB')} entries shown</span>
+          <Button size="sm" onClick={() => setLimit(l => l + SHOW)}>Show more</Button>
+        </div>
+      )}
       {editing && <TxModal tx={editing === 'new' ? null : editing} accounts={accounts} types={allTypes} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load() }} />}
     </div>
   )
@@ -116,7 +142,7 @@ export default function FinancePage() {
 function TxModal({ tx, accounts, types, onClose, onDone }: { tx: Tx | null; accounts: Account[]; types: string[]; onClose: () => void; onDone: () => void }) {
   const { profile } = useAuth()
   const cur = useCurrency()
-  const [f, setF] = useState({ account_id: tx?.account_id ?? accounts[0]?.id ?? '', day: tx?.day ?? new Date().toISOString().slice(0, 10), out: tx ? String(Number(tx.amount_out) || '') : '', inn: tx ? String(Number(tx.amount_in) || '') : '', description: tx?.description ?? '', type: tx?.type ?? '', subtype: tx?.subtype ?? '', payee: tx?.payee ?? '', invoice_ref: tx?.invoice_ref ?? '' })
+  const [f, setF] = useState({ account_id: tx?.account_id ?? accounts[0]?.id ?? '', day: tx?.day ?? today(), out: tx ? String(Number(tx.amount_out) || '') : '', inn: tx ? String(Number(tx.amount_in) || '') : '', description: tx?.description ?? '', type: tx?.type ?? '', subtype: tx?.subtype ?? '', payee: tx?.payee ?? '', invoice_ref: tx?.invoice_ref ?? '' })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   async function save() {

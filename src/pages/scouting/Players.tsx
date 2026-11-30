@@ -18,7 +18,7 @@ export const poolTone = (s: PoolStatus) => ({
 const PAGE = 100
 
 export default function PlayersPage() {
-  const { project, can } = useAuth()
+  const { project, can, viewSeason } = useAuth()
   const ref = useRefData()
   const [rows, setRows] = useState<Player[] | null>(null)
   const [total, setTotal] = useState(0)
@@ -54,7 +54,7 @@ export default function PlayersPage() {
       <div className="mb-4 flex flex-col gap-2 lg:flex-row" data-tour="filters">
         <SearchInput className="lg:w-72" value={q} onChange={v => { setQ(v); setLimit(PAGE) }} placeholder="Search by name" />
         <MultiSelect className="lg:w-52" placeholder="Any status" value={pool} onChange={v => { setPool(v); setLimit(PAGE) }} options={POOL_ORDER.map(s => ({ value: s, label: POOL_LABEL[s] }))} />
-        <MultiSelect className="lg:w-40" placeholder="Any age" value={group} onChange={v => { setGroup(v); setLimit(PAGE) }} options={ref.groups.map(g => ({ value: g.code, label: `${g.code} · ${g.birth_year_from}–${g.birth_year_to}` }))} />
+        <MultiSelect className="lg:w-40" placeholder={`Any age${viewSeason ? ` (${viewSeason.label.replace('-20', '/')})` : ''}`} value={group} onChange={v => { setGroup(v); setLimit(PAGE) }} options={ref.groups.map(g => ({ value: g.code, label: `${g.code} · ${g.birth_year_from}–${g.birth_year_to}` }))} />
         <MultiSelect className="lg:w-48" placeholder="All provinces" value={region} onChange={v => { setRegion(v); setLimit(PAGE) }} options={ref.regions.map(r => ({ value: r.id, label: r.name }))} />
         <MultiSelect className="lg:w-44" placeholder="Any age check" value={age} onChange={v => { setAge(v); setLimit(PAGE) }} options={[{ value: 'declared', label: 'Age declared' }, { value: 'doubtful', label: 'Age doubtful' }, { value: 'verified', label: 'Age verified' }]} />
       </div>
@@ -63,7 +63,7 @@ export default function PlayersPage() {
         {!rows ? <Spinner /> : rows.length === 0 ? <Empty icon={<Users2 size={20} />} title="No players yet">Players appear here when they are added to a camp, submitted by a coach, or loaded from past seasons.</Empty> : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[820px] text-sm">
-              <thead className="border-b border-line bg-paper/70"><tr><Th>Player</Th><Th>Born</Th><Th>Group</Th><Th>Academy</Th><Th>District</Th><Th>Position</Th><Th>Status</Th></tr></thead>
+              <thead className="border-b border-line bg-paper/70"><tr><Th>Player</Th><Th>Born</Th><Th>Group{viewSeason ? ` ${viewSeason.label.replace('-20', '/')}` : ''}</Th><Th>Academy</Th><Th>District</Th><Th>Position</Th><Th>Status</Th></tr></thead>
               <tbody>{rows.map(p => (
                 <tr key={p.id} onClick={() => setOpen(p.id)} className="cursor-pointer border-b border-line last:border-0 hover:bg-paper/60">
                   <Td><span className="font-semibold">{fullName(p)}</span>{p.age_status === 'doubtful' && <span className="ml-1.5"><Badge tone="warn">Age?</Badge></span>}{p.age_status === 'verified' && <span className="ml-1.5 text-xs text-good">✓</span>}</Td>
@@ -138,7 +138,7 @@ export function AcademySelect({ value, onChange, disabled }: { value: string; on
 type Journey = Participant & { camp: Camp }
 
 export function PlayerDrawer({ playerId, onClose, onSaved, onOpenOther }: { playerId: string; onClose: () => void; onSaved?: () => void; onOpenOther?: (id: string) => void }) {
-  const { seasons, can } = useAuth()
+  const { seasons, can, viewSeason } = useAuth()
   const ref = useRefData()
   const nav = useNavigate()
   const [p, setP] = useState<Player | null>(null)
@@ -175,7 +175,6 @@ export function PlayerDrawer({ playerId, onClose, onSaved, onOpenOther }: { play
       age_status: f.age_status, preferred_foot: f.preferred_foot || null, positions: f.positions || null, academy_id: f.academy_id || null,
       district_id: ref.academy(f.academy_id)?.district_id ?? f.district_id ?? null,
       guardian_name: f.guardian_name || null, guardian_phone: f.guardian_phone || null, guardian_consent: !!f.guardian_consent, staff_notes: f.staff_notes || null,
-      ...(f.pool_status !== p.pool_status ? { pool_status: f.pool_status } : {}),
     }
     const { error } = await supabase.from('players').update(changes).eq('id', p.id)
     setBusy(false)
@@ -185,10 +184,13 @@ export function PlayerDrawer({ playerId, onClose, onSaved, onOpenOther }: { play
 
   if (!p) return <Drawer open onClose={onClose} title="Player"><Spinner /></Drawer>
   const set = (k: keyof Player) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
+  const lastCamp = [...journey].reverse().find(j => j.age_group)
+  const lastSeason = seasons.find(s => s.id === lastCamp?.camp.season_id)?.label
+  const group = lastCamp ? `${lastCamp.age_group} in ${lastSeason ?? 'the last camp'}` : `${ageGroupFor(p.birth_year, ref.groups) ?? 'outside the age groups'}${viewSeason ? ` in ${viewSeason.label}` : ''}`
 
   return (
     <Drawer open onClose={onClose} width={640} title={fullName(p)}
-      subtitle={<span className="flex flex-wrap items-center gap-2">{p.birth_year ?? 'Year ?'} · {ageGroupFor(p.birth_year, ref.groups) ?? 'outside age groups'} · {ref.academy(p.academy_id)?.name ?? 'No academy'} <Badge tone={poolTone(p.pool_status)}>{POOL_LABEL[p.pool_status]}</Badge></span>}
+      subtitle={<span className="flex flex-wrap items-center gap-2">{p.birth_year ?? 'Year ?'} · {group} · {ref.academy(p.academy_id)?.name ?? 'No academy'} <Badge tone={poolTone(p.pool_status)}>{POOL_LABEL[p.pool_status]}</Badge></span>}
       footer={canEdit ? <><Button variant="ghost" onClick={onClose}>Close</Button><Button variant="primary" loading={busy} onClick={save}>Save</Button></> : undefined}>
       <div className="space-y-6">
         <section>
@@ -262,10 +264,8 @@ export function PlayerDrawer({ playerId, onClose, onSaved, onOpenOther }: { play
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-royal" checked={!!f.guardian_consent} onChange={e => setF({ ...f, guardian_consent: e.target.checked })} disabled={!canEdit} /> Guardian consent received</label>
           {p.coach_notes && <Field label="Academy coach's notes"><div className="rounded-lg bg-paper p-3 text-sm">{p.coach_notes}</div></Field>}
           <Field label="Staff notes" hint="Internal. Never shown to academy coaches."><Textarea rows={3} value={f.staff_notes ?? ''} onChange={set('staff_notes')} disabled={!canEdit} /></Field>
-          <Field label="Pool status" hint="Set automatically from camps. Change it by hand only to mark Tony squad or Released.">
-            <Select value={f.pool_status} onChange={set('pool_status')} disabled={!canEdit}>
-              {POOL_ORDER.map(s => <option key={s} value={s}>{POOL_LABEL[s]}</option>)}
-            </Select>
+          <Field label="Pool status" hint="Follows the camps and the Tony squads by itself: the furthest stage reached, Tony squad while in a squad, Released after leaving one.">
+            <div><Badge tone={poolTone(p.pool_status)}>{POOL_LABEL[p.pool_status]}</Badge></div>
           </Field>
           <div className="text-xs text-muted">Source: {p.source} · added {fmtDate(p.created_at.slice(0, 10))}</div>
           {err && <Alert>{err}</Alert>}

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { supabase, type Academy, type AgeGroup, type District, type Region, type Season } from './supabase'
 import { useAuth } from './auth'
+import { fetchAll } from './paged'
 
 export type Stage = 'district' | 'province_final' | 'national_final'
 export type PoolStatus = 'academy_squad' | 'submitted' | 'observed' | 'province_final' | 'national_final' | 'selected' | 'see_again' | 'not_selected' | 'tony_squad' | 'released'
@@ -77,13 +78,7 @@ export function RefProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false)
 
   const reloadAcademies = useCallback(async () => {
-    const all: Academy[] = []
-    for (let from = 0; ; from += 1000) {
-      const { data } = await supabase.from('academies').select('*').order('name').range(from, from + 999)
-      all.push(...((data as Academy[]) ?? []))
-      if (!data || data.length < 1000) break
-    }
-    setAcademies(all)
+    setAcademies(await fetchAll<Academy>((from, to) => supabase.from('academies').select('*').order('name').order('id').range(from, to)))
   }, [])
 
   useEffect(() => {
@@ -117,4 +112,39 @@ export function useRefData() {
   const c = useContext(RefCtx)
   if (!c) throw new Error('useRefData outside provider')
   return c
+}
+
+/* ───────── age groups of one season ───────── */
+const groupCache = new Map<string, Promise<AgeGroup[]>>()
+
+/** The age groups of a season (cached). The groups in useRefData are those of the season picked in the top menu. */
+async function readGroups(seasonId: string): Promise<AgeGroup[]> {
+  const { data, error } = await supabase.from('age_groups').select('*').eq('season_id', seasonId).order('sort')
+  if (error) { groupCache.delete(seasonId); return [] }
+  return (data as AgeGroup[]) ?? []
+}
+export function seasonGroups(seasonId: string): Promise<AgeGroup[]> {
+  const hit = groupCache.get(seasonId)
+  if (hit) return hit
+  const p = readGroups(seasonId)
+  groupCache.set(seasonId, p)
+  return p
+}
+
+/** The age groups of the season the data belongs to; null while they load. */
+export function useSeasonGroups(seasonId: string | null | undefined): AgeGroup[] | null {
+  const ref = useRefData()
+  const { viewSeason } = useAuth()
+  const same = !!seasonId && seasonId === viewSeason?.id
+  const [loaded, setLoaded] = useState<{ id: string; groups: AgeGroup[] } | null>(null)
+  useEffect(() => {
+    if (!seasonId || same) return
+    let live = true
+    const read = async () => { const groups = await seasonGroups(seasonId); if (live) setLoaded({ id: seasonId, groups }) }
+    read()
+    return () => { live = false }
+  }, [seasonId, same])
+  if (!seasonId) return []
+  if (same) return ref.ready ? ref.groups : null
+  return loaded?.id === seasonId ? loaded.groups : null
 }

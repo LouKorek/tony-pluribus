@@ -21,8 +21,8 @@ export default function Overview() {
     Promise.all([
       admin ? supabase.from('profiles').select('id', head) : Promise.resolve({ count: 0 }),
       admin ? supabase.from('profiles').select('id', head).eq('status', 'pending') : Promise.resolve({ count: 0 }),
-      supabase.from('academies').select('id', head),
-      supabase.from('players').select('id', head),
+      supabase.from('academies').select('id', head).eq('is_active', true),
+      supabase.from('players').select('id', head).is('merged_into', null),
       scoutingSeason ? supabase.from('camps').select('id', head).eq('season_id', scoutingSeason.id) : Promise.resolve({ count: 0 }),
     ]).then(([u, p, a, pl, ca]) => setC({ users: u.count ?? 0, pending: p.count ?? 0, academies: a.count ?? 0, players: pl.count ?? 0, camps: ca.count ?? 0 }))
     if (scoutingSeason) supabase.from('age_groups').select('*').eq('season_id', scoutingSeason.id).order('sort').then(({ data }) => setGroups((data as AgeGroup[]) ?? []))
@@ -47,7 +47,7 @@ export default function Overview() {
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-tour="overview-stats">
         <Stat accent label="Scouting season" value={scoutingSeason?.label.replace('-20', '/') ?? '—'} sub={groups.map(g => `${g.code} ${g.birth_year_from}–${g.birth_year_to}`).join(' · ')} />
-        <Stat label="Academies" value={c?.academies ?? '—'} sub="In the academy register" />
+        <Stat label="Academies" value={c?.academies ?? '—'} sub="Active in the academy register" />
         <Stat label="Players" value={c?.players ?? '—'} sub="Across all seasons" />
         <Stat label="Camps" value={c?.camps ?? '—'} sub={`Planned for ${scoutingSeason?.label ?? ''}`} />
       </div>

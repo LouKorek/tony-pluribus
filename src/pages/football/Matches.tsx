@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { FileText, Plus, Swords } from 'lucide-react'
 import { supabase, errMsg } from '../../lib/supabase'
+import { today } from '../../lib/day'
 import { useAuth } from '../../lib/auth'
 import { TeamBar, pname, useFileLinks, useRoster, useTeamSeason, useTeams, type Match, type MatchPlayer, type TeamPlayer } from '../../lib/teams'
 import { Alert, Button, Card, DeleteButton, Empty, Field, Input, Modal, MultiSelect, PageHeader, Select, Spinner, Stat, Textarea, cx } from '../../components/ui'
@@ -139,7 +140,7 @@ export default function MatchesPage() {
 }
 
 function MatchModal({ teamId, match, roster, canEdit, onClose, onDone }: { teamId: string; match: Match | null; roster: TeamPlayer[]; canEdit: boolean; onClose: () => void; onDone: () => void }) {
-  const [f, setF] = useState({ played_on: match?.played_on ?? new Date().toISOString().slice(0, 10), competition: match?.competition ?? 'Friendly', opponent: match?.opponent ?? '', venue: match?.venue ?? 'home', gf: match?.goals_for?.toString() ?? '', ga: match?.goals_against?.toString() ?? '', notes: match?.notes ?? '' })
+  const [f, setF] = useState({ played_on: match?.played_on ?? today(), competition: match?.competition ?? 'Friendly', opponent: match?.opponent ?? '', venue: match?.venue ?? 'home', gf: match?.goals_for?.toString() ?? '', ga: match?.goals_against?.toString() ?? '', notes: match?.notes ?? '' })
   const [stats, setStats] = useState<Record<string, MatchPlayer>>({})
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
