@@ -41,7 +41,7 @@ export default function ReviewPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [openPlayer, setOpenPlayer] = useState<string | null>(null)
-  const [docs, setDocs] = useState<{ to_read: number; read: number; unreadable: number; failed: number } | null>(null)
+  const [docs, setDocs] = useState<{ to_read: number; read: number; unreadable: number; failed: number; refiled?: number } | null>(null)
   const [looked, setLooked] = useState<string | null>(null)
   // a notification opens one item (?item=), a link from another screen opens one area (?area=)
   const [params, setParams] = useSearchParams()
@@ -96,7 +96,7 @@ export default function ReviewPage() {
         <Stat label={view === 'open' ? 'Waiting for a decision' : 'Decided'} value={items ? items.length : '…'} accent />
         <Stat label="Act now" value={view === 'open' ? urgent : '—'} sub="ages, contracts, selected boys not in a squad" />
         <Stat label="Pathway" value={view === 'open' ? count('pathway') : '—'} sub="scouting ↔ finals ↔ squads" />
-        {docs ? <Stat label="Documents read" value={`${docs.read + docs.unreadable} / ${docs.to_read}`} sub={docs.to_read > docs.read + docs.unreadable + docs.failed ? 'reading goes on in the background' : docs.unreadable ? `${docs.unreadable} could not be read` : 'all read'} />
+        {docs ? <Stat label="Documents read" value={`${docs.read + docs.unreadable} / ${docs.to_read}`} sub={docs.to_read > docs.read + docs.unreadable + docs.failed ? 'reading goes on in the background' : [docs.unreadable ? `${docs.unreadable} could not be read` : 'all read', docs.refiled ? `${docs.refiled} moved to the kind they are` : ''].filter(Boolean).join(' · ')} />
           : <Stat label="Profiles and squads" value={view === 'open' ? count('profile') + count('squads') : '—'} />}
       </div>
 
